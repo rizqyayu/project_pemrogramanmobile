@@ -26,7 +26,8 @@ import {
   SoftBlueBackdrop,
 } from '../components/SoftBlueUI';
 
-import { cardShadow, primaryButtonShadow, UI } from '../constants/uiTokens';
+import { cardShadow, getAppPalette, primaryButtonShadow, UI } from '../constants/uiTokens';
+import { useAppState } from '../contexts/AppStateContext';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { showAppAlert, showAppConfirm } from '../utils/feedback';
 
@@ -84,6 +85,8 @@ import {
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const { session, isLoading: authLoading, signOut, signInDemo } = useAuth();
+  const { profile, preferences, lifecycle } = useAppState();
+  const palette = getAppPalette(preferences.theme);
   const isCloudMode = shouldUseCloudDatabase(session);
 
   const [storeSnapshot, setStoreSnapshot] = useState(() => getStoreSnapshot());
@@ -615,7 +618,7 @@ export default function DashboardScreen() {
   }
 
   return (
-    <SoftBlueBackdrop>
+    <SoftBlueBackdrop darkMode={palette.isDark}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         {/* Top App Bar */}
         <View style={styles.dashHeader}>
@@ -624,14 +627,41 @@ export default function DashboardScreen() {
               <Feather name="box" size={15} color="#FFFFFF" />
             </View>
             <View>
-              <Text style={styles.dashHeaderTitle}>EduStock</Text>
+              <Text style={[styles.dashHeaderTitle, palette.isDark && { color: palette.text }]}>
+                EduStock
+              </Text>
               <Text style={styles.dashHeaderSub}>{getRoleShortTitle(currentUser.role)}</Text>
             </View>
           </View>
 
           <View style={styles.dashHeaderRight}>
             <TouchableOpacity
-              style={styles.headerBellBtn}
+              style={[
+                styles.headerBellBtn,
+                palette.isDark && { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              activeOpacity={0.75}
+              onPress={() => router.push('/profile' as any)}
+            >
+              <Feather name="user" size={16} color={palette.text} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.headerBellBtn,
+                palette.isDark && { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              activeOpacity={0.75}
+              onPress={() => router.push('/settings' as any)}
+            >
+              <Feather name="settings" size={16} color={palette.text} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.headerBellBtn,
+                palette.isDark && { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
               activeOpacity={0.75}
               onPress={() => {
                 if (isManager) {
@@ -641,14 +671,17 @@ export default function DashboardScreen() {
                 }
               }}
             >
-              <Feather name="bell" size={16} color={UI.colors.text} />
+              <Feather name="bell" size={16} color={palette.text} />
               {(isManager ? pendingKoreksiCount > 0 : alertItems.length > 0) && (
                 <View style={styles.headerBellDot} />
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.logoutBtn}
+              style={[
+                styles.logoutBtn,
+                palette.isDark && { backgroundColor: palette.surface },
+              ]}
               activeOpacity={0.75}
               onPress={handleLogout}
             >
@@ -688,7 +721,15 @@ export default function DashboardScreen() {
           {/* Greeting Section */}
           <View style={styles.greetingRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.greetingName}>Halo, {currentUser.name} 👋</Text>
+              <Text style={[styles.greetingName, palette.isDark && { color: palette.text }]}>
+                Halo, {profile.name} 👋
+              </Text>
+              <Text
+                style={[styles.greetingBioText, palette.isDark && { color: palette.secondary }]}
+                numberOfLines={1}
+              >
+                {profile.email} • {profile.bio}
+              </Text>
               <View style={styles.greetingRoleRow}>
                 <View style={styles.roleBadge}>
                   <Text style={styles.roleBadgeText}>{getRoleShortTitle(currentUser.role)}</Text>
@@ -698,12 +739,58 @@ export default function DashboardScreen() {
                     {session.isDemo ? 'Mode Demo' : 'Sesi Reguler'}
                   </Text>
                 </View>
+                <TouchableOpacity onPress={() => router.push('/profile' as any)} activeOpacity={0.7}>
+                  <Text style={[styles.switchAccountLink, { color: UI.colors.primary }]}>
+                    Edit Profil
+                  </Text>
+                </TouchableOpacity>
                 <TouchableOpacity onPress={handleLogout} activeOpacity={0.7}>
                   <Text style={styles.switchAccountLink}>Ganti Akun</Text>
                 </TouchableOpacity>
               </View>
             </View>
           </View>
+
+          {/* Status Global State & App Lifecycle Strip */}
+          <TouchableOpacity
+            style={[
+              styles.lifecycleStripCard,
+              palette.isDark && { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+            activeOpacity={0.82}
+            onPress={() => router.push('/settings' as any)}
+          >
+            <View style={styles.lifecycleLeft}>
+              <View
+                style={[
+                  styles.lifecycleDot,
+                  {
+                    backgroundColor:
+                      lifecycle.currentAppState === 'active'
+                        ? UI.colors.success
+                        : UI.colors.warning,
+                  },
+                ]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[styles.lifecycleTitle, palette.isDark && { color: palette.text }]}
+                  numberOfLines={1}
+                >
+                  AppState: {lifecycle.currentAppState.toUpperCase()} • Tema{' '}
+                  {preferences.theme === 'dark' ? 'Gelap' : 'Terang'} • Notif{' '}
+                  {preferences.notificationsEnabled ? 'Aktif' : 'Mati'}
+                </Text>
+                <Text
+                  style={[styles.lifecycleSub, palette.isDark && { color: palette.secondary }]}
+                  numberOfLines={1}
+                >
+                  Terakhir aktif: {lifecycle.lastActiveAt}
+                </Text>
+              </View>
+            </View>
+            <Feather name="chevron-right" size={15} color={UI.colors.primary} />
+          </TouchableOpacity>
 
           {/* Status Strip Card (Aman / Menipis / Habis) */}
           <View style={styles.statusStripCard}>
@@ -2808,12 +2895,12 @@ export default function DashboardScreen() {
                     <View style={styles.menuUserCard}>
                       <View style={styles.menuAvatarCircle}>
                         <Text style={styles.menuAvatarText}>
-                          {currentUser.name.charAt(0).toUpperCase()}
+                          {(profile.name || 'U').charAt(0).toUpperCase()}
                         </Text>
                       </View>
                       <View style={styles.menuUserInfo}>
-                        <Text style={styles.menuUserName}>{currentUser.name}</Text>
-                        <Text style={styles.menuUserEmail}>{currentUser.email}</Text>
+                        <Text style={styles.menuUserName}>{profile.name}</Text>
+                        <Text style={styles.menuUserEmail}>{profile.email}</Text>
                         <View style={styles.menuRoleBadgeRow}>
                           <View style={styles.menuRoleBadge}>
                             <Text style={styles.menuRoleBadgeText}>
@@ -2830,6 +2917,34 @@ export default function DashboardScreen() {
 
                     {/* Menu Items Filtered by Permission */}
                     <View style={styles.menuListCard}>
+                      <TouchableOpacity
+                        style={styles.menuListRow}
+                        onPress={() => {
+                          setIsMenuModalVisible(false);
+                          router.push('/profile' as any);
+                        }}
+                      >
+                        <View style={styles.menuListIcon}>
+                          <Feather name="user" size={17} color={UI.colors.primary} />
+                        </View>
+                        <Text style={styles.menuListText}>Profil Pengguna</Text>
+                        <Feather name="chevron-right" size={17} color={UI.colors.muted} />
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={styles.menuListRow}
+                        onPress={() => {
+                          setIsMenuModalVisible(false);
+                          router.push('/settings' as any);
+                        }}
+                      >
+                        <View style={styles.menuListIcon}>
+                          <Feather name="sliders" size={17} color={UI.colors.primary} />
+                        </View>
+                        <Text style={styles.menuListText}>Pengaturan & App Lifecycle</Text>
+                        <Feather name="chevron-right" size={17} color={UI.colors.muted} />
+                      </TouchableOpacity>
+
                       <TouchableOpacity
                         style={styles.menuListRow}
                         onPress={() => {
@@ -3253,6 +3368,47 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: UI.colors.text,
     letterSpacing: -0.4,
+  },
+  greetingBioText: {
+    fontSize: 11.5,
+    color: UI.colors.secondary,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  lifecycleStripCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: UI.colors.surface,
+    borderWidth: 1,
+    borderColor: UI.colors.primaryBorder,
+    borderRadius: UI.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 12,
+    gap: 10,
+    ...cardShadow,
+  },
+  lifecycleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+  },
+  lifecycleDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  lifecycleTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: UI.colors.text,
+  },
+  lifecycleSub: {
+    fontSize: 10.5,
+    color: UI.colors.secondary,
+    marginTop: 1,
   },
   greetingRoleRow: {
     flexDirection: 'row',

@@ -37,6 +37,7 @@ interface AuthContextValue {
   signInDemo: (roleKey: 'admin' | 'staff' | 'manager') => Promise<AuthSession>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  updateSessionUser: (patch: Partial<Pick<User, 'name' | 'email'>>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -146,6 +147,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession(restored);
   };
 
+  const updateSessionUser = async (
+    patch: Partial<Pick<User, 'name' | 'email'>>
+  ): Promise<void> => {
+    if (!session) return;
+    const updatedSession: AuthSession = {
+      ...session,
+      user: {
+        ...session.user,
+        ...patch,
+      },
+    };
+    setSession(updatedSession);
+    await saveSession(updatedSession);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -159,6 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInDemo,
         signOut,
         refreshSession,
+        updateSessionUser,
       }}
     >
       {children}

@@ -153,3 +153,35 @@ export interface FetchBarangResult {
   data: Barang[];
   error?: AppApiError | null;
 }
+
+export type AppThemeMode = 'light' | 'dark';
+
+export interface UserProfileState {
+  name: string;
+  email: string;
+  bio: string;
+}
+
+export interface AppPreferences {
+  theme: AppThemeMode;
+  notificationsEnabled: boolean;
+  lowStockAlertEnabled: boolean;
+}
+
+export interface LifecycleLogEntry {
+  id: string;
+  from: string;
+  to: string;
+  timestamp: string;
+  note: string;
+}
+
+export interface AppLifecycleState {
+  currentAppState: string;
+  lastActiveAt: string;
+  lastBackgroundAt: string | null;
+  backgroundCount: number;
+  foregroundCount: number;
+  lastSavedAt: string | null;
+  logs: LifecycleLogEntry[];
+}

@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { OfflineBanner } from '../components/OfflineBanner';
+import { AppStateProvider, useAppState } from '../contexts/AppStateContext';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { UI } from '../constants/uiTokens';
 
@@ -18,10 +19,11 @@ import { UI } from '../constants/uiTokens';
  */
 function RootNavigatorWithGuard() {
   const { session, isLoading } = useAuth();
+  const { isHydrated, preferences } = useAppState();
   const segments = useSegments();
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !isHydrated) return;
 
     const firstSegment = segments[0] as string | undefined;
     const isOnLoginScreen = !firstSegment || firstSegment === 'index';
@@ -31,19 +33,20 @@ function RootNavigatorWithGuard() {
     } else if (session && isOnLoginScreen) {
       router.replace('/dashboard');
     }
-  }, [session, isLoading, segments]);
+  }, [session, isLoading, isHydrated, segments]);
 
-  if (isLoading) {
+  if (isLoading || !isHydrated) {
     return (
       <View style={styles.guardLoadingContainer}>
         <ActivityIndicator size="large" color={UI.colors.primary} />
-        <Text style={styles.guardLoadingText}>Memverifikasi sesi terenkripsi...</Text>
+        <Text style={styles.guardLoadingText}>Memverifikasi sesi & memulihkan state...</Text>
       </View>
     );
   }
 
   return (
     <>
+      <StatusBar style={preferences.theme === 'dark' ? 'light' : 'dark'} />
       {/* Indikator Global Offline Handling di seluruh aplikasi */}
       <OfflineBanner />
 
@@ -51,7 +54,9 @@ function RootNavigatorWithGuard() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: '#F4F8FF' },
+          contentStyle: {
+            backgroundColor: preferences.theme === 'dark' ? '#0B1220' : '#F4F8FF',
+          },
           animation: 'slide_from_right',
         }}
       >
@@ -102,6 +107,22 @@ function RootNavigatorWithGuard() {
             title: 'Transaksi Stok',
           }}
         />
+
+        {/* Rute 7: Halaman Profil Pengguna (src/app/profile.tsx) */}
+        <Stack.Screen
+          name="profile"
+          options={{
+            title: 'Profil Pengguna',
+          }}
+        />
+
+        {/* Rute 8: Halaman Pengaturan & App Lifecycle (src/app/settings.tsx) */}
+        <Stack.Screen
+          name="settings"
+          options={{
+            title: 'Pengaturan & Lifecycle',
+          }}
+        />
       </Stack>
     </>
   );
@@ -110,8 +131,9 @@ function RootNavigatorWithGuard() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <StatusBar style="dark" />
-      <RootNavigatorWithGuard />
+      <AppStateProvider>
+        <RootNavigatorWithGuard />
+      </AppStateProvider>
     </AuthProvider>
   );
 }
