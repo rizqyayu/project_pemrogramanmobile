@@ -13,16 +13,17 @@ import { UI, primaryButtonShadow } from '../constants/uiTokens';
 interface GradientBackdropProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  darkMode?: boolean;
 }
 
 /**
  * Latar belakang Soft Blue Gradient modern yang konsisten di seluruh aplikasi.
  */
-export function SoftBlueBackdrop({ children, style }: GradientBackdropProps) {
+export function SoftBlueBackdrop({ children, style, darkMode = false }: GradientBackdropProps) {
   return (
-    <View style={[styles.backdrop, style]}>
-      <View style={styles.orbTopRight} pointerEvents="none" />
-      <View style={styles.orbTopLeft} pointerEvents="none" />
+    <View style={[styles.backdrop, darkMode && styles.backdropDark, style]}>
+      <View style={[styles.orbTopRight, darkMode && styles.orbTopRightDark]} pointerEvents="none" />
+      <View style={[styles.orbTopLeft, darkMode && styles.orbTopLeftDark]} pointerEvents="none" />
       {children}
     </View>
   );
@@ -118,6 +119,10 @@ const styles = StyleSheet.create({
     backgroundImage: UI.gradients.pageBg,
     position: 'relative',
   },
+  backdropDark: {
+    backgroundColor: '#0B1220',
+    backgroundImage: 'linear-gradient(165deg, #0B1220 0%, #0F172A 50%, #111827 100%)',
+  },
   orbTopRight: {
     position: 'absolute',
     top: -70,
@@ -127,6 +132,9 @@ const styles = StyleSheet.create({
     borderRadius: 110,
     backgroundColor: 'rgba(59, 130, 246, 0.12)',
   },
+  orbTopRightDark: {
+    backgroundColor: 'rgba(37, 99, 235, 0.18)',
+  },
   orbTopLeft: {
     position: 'absolute',
     top: 40,
@@ -135,6 +143,9 @@ const styles = StyleSheet.create({
     height: 190,
     borderRadius: 95,
     backgroundColor: 'rgba(147, 197, 253, 0.16)',
+  },
+  orbTopLeftDark: {
+    backgroundColor: 'rgba(59, 130, 246, 0.10)',
   },
   primaryBtn: {
     flexDirection: 'row',

@@ -1,4 +1,5 @@
 import { Platform, ViewStyle } from 'react-native';
+import type { AppThemeMode } from '../types';
 
 /**
  * EduStock Inventory — Modern Gen Z Soft Blue Gradient Design System
@@ -75,3 +76,19 @@ export const primaryButtonShadow: ViewStyle = {
   shadowRadius: 10,
   elevation: 4,
 };
+
+export function getAppPalette(theme: AppThemeMode) {
+  const isDark = theme === 'dark';
+  return {
+    isDark,
+    background: isDark ? '#0B1220' : UI.colors.background,
+    surface: isDark ? '#162033' : UI.colors.surface,
+    surfaceMuted: isDark ? '#1E293B' : UI.colors.surfaceMuted,
+    text: isDark ? '#F8FAFC' : UI.colors.text,
+    textBody: isDark ? '#CBD5E1' : UI.colors.textBody,
+    secondary: isDark ? '#94A3B8' : UI.colors.secondary,
+    border: isDark ? '#273549' : UI.colors.borderSoft,
+    primarySoftBg: isDark ? '#1E3A5F' : UI.colors.primaryLight,
+    primarySoftBorder: isDark ? '#2E4E7E' : UI.colors.primaryBorder,
+  };
+}
