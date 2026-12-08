@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   authenticateUser,
@@ -45,6 +53,11 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const sessionRef = useRef<AuthSession | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     let isMounted = true;
@@ -100,87 +113,109 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signIn = async (email: string, password: string): Promise<LoginResult> => {
+  const signIn = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const result = await signInWithSupabase(email, password);
     if (result.success && result.session) {
+      sessionRef.current = result.session;
       setSession(result.session);
     }
     return result;
-  };
+  }, []);
 
-  const signUp = async (params: {
-    email: string;
-    password: string;
-    name: string;
-    role: UserRole;
-  }): Promise<LoginResult & { needsEmailConfirmation?: boolean }> => {
-    const result = await signUpWithSupabase(params);
-    if (result.success && result.session) {
-      setSession(result.session);
-    }
-    return result;
-  };
+  const signUp = useCallback(
+    async (params: {
+      email: string;
+      password: string;
+      name: string;
+      role: UserRole;
+    }): Promise<LoginResult & { needsEmailConfirmation?: boolean }> => {
+      const result = await signUpWithSupabase(params);
+      if (result.success && result.session) {
+        sessionRef.current = result.session;
+        setSession(result.session);
+      }
+      return result;
+    },
+    []
+  );
 
-  const signInLegacy = async (username: string, password: string): Promise<LoginResult> => {
+  const signInLegacy = useCallback(async (username: string, password: string): Promise<LoginResult> => {
     const result = await authenticateUser(username, password);
     if (result.success && result.session) {
+      sessionRef.current = result.session;
       setSession(result.session);
     }
     return result;
-  };
+  }, []);
 
-  const signInDemo = async (
-    roleKey: 'admin' | 'staff' | 'manager'
-  ): Promise<AuthSession> => {
-    const demoSession = await loginAsDemo(roleKey);
-    setSession(demoSession);
-    return demoSession;
-  };
-
-  const signOut = async (): Promise<void> => {
-    await logout();
-    setSession(null);
-  };
-
-  const refreshSession = async (): Promise<void> => {
-    const restored = await getSavedSession();
-    setSession(restored);
-  };
-
-  const updateSessionUser = async (
-    patch: Partial<Pick<User, 'name' | 'email'>>
-  ): Promise<void> => {
-    if (!session) return;
-    const updatedSession: AuthSession = {
-      ...session,
-      user: {
-        ...session.user,
-        ...patch,
-      },
-    };
-    setSession(updatedSession);
-    await saveSession(updatedSession);
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{
-        session,
-        user: session?.user ?? null,
-        isLoading,
-        isSupabaseReady: isSupabaseConfigured,
-        signIn,
-        signUp,
-        signInLegacy,
-        signInDemo,
-        signOut,
-        refreshSession,
-        updateSessionUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const signInDemo = useCallback(
+    async (roleKey: 'admin' | 'staff' | 'manager'): Promise<AuthSession> => {
+      const demoSession = await loginAsDemo(roleKey);
+      sessionRef.current = demoSession;
+      setSession(demoSession);
+      return demoSession;
+    },
+    []
   );
+
+  const signOut = useCallback(async (): Promise<void> => {
+    await logout();
+    sessionRef.current = null;
+    setSession(null);
+  }, []);
+
+  const refreshSession = useCallback(async (): Promise<void> => {
+    const restored = await getSavedSession();
+    sessionRef.current = restored;
+    setSession(restored);
+  }, []);
+
+  const updateSessionUser = useCallback(
+    async (patch: Partial<Pick<User, 'name' | 'email'>>): Promise<void> => {
+      const activeSession = sessionRef.current;
+      if (!activeSession) return;
+      const updatedSession: AuthSession = {
+        ...activeSession,
+        user: {
+          ...activeSession.user,
+          ...patch,
+        },
+      };
+      sessionRef.current = updatedSession;
+      setSession(updatedSession);
+      await saveSession(updatedSession);
+    },
+    []
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      user: session?.user ?? null,
+      isLoading,
+      isSupabaseReady: isSupabaseConfigured,
+      signIn,
+      signUp,
+      signInLegacy,
+      signInDemo,
+      signOut,
+      refreshSession,
+      updateSessionUser,
+    }),
+    [
+      session,
+      isLoading,
+      signIn,
+      signUp,
+      signInLegacy,
+      signInDemo,
+      signOut,
+      refreshSession,
+      updateSessionUser,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

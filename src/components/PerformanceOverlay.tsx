@@ -10,7 +10,7 @@ import { usePerformance } from '../contexts/PerformanceContext';
  * Overlay FPS Mini opsional (mati secara default).
  * Muncul di sudut atas layar hanya saat user mengaktifkannya untuk demo scroll/profiling.
  */
-export function PerformanceOverlay() {
+export const PerformanceOverlay = React.memo(function PerformanceOverlay() {
   const insets = useSafeAreaInsets();
   const { overlayEnabled, metrics, isRecording, recordingRemainingSec } = usePerformance();
 
@@ -53,7 +53,7 @@ export function PerformanceOverlay() {
       </TouchableOpacity>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   overlayWrapper: {

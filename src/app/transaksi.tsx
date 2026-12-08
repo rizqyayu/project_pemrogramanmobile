@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   FlatList,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StatusBar as RNStatusBar,
@@ -17,6 +18,8 @@ import {
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { TransaksiCardItem } from '../components/TransaksiListItems';
 
 import {
   PrimaryGradientButton,
@@ -73,11 +76,18 @@ export default function TransaksiScreen() {
   // Filter state
   const [filterJenis, setFilterJenis] = useState<'semua' | 'masuk' | 'keluar'>('semua');
 
-  // Permissions
-  const canMasuk = hasPermission(session, 'stock:masuk');
-  const canKeluar = hasPermission(session, 'stock:keluar');
-  const canViewAll = hasPermission(session, 'transaksi:view_all');
-  const canViewOwn = hasPermission(session, 'transaksi:view_own');
+  // Permissions (dimemoize per perubahan session)
+  const permissions = useMemo(
+    () => ({
+      canMasuk: hasPermission(session, 'stock:masuk'),
+      canKeluar: hasPermission(session, 'stock:keluar'),
+      canViewAll: hasPermission(session, 'transaksi:view_all'),
+      canViewOwn: hasPermission(session, 'transaksi:view_own'),
+    }),
+    [session]
+  );
+
+  const { canMasuk, canKeluar, canViewAll, canViewOwn } = permissions;
 
   // Load data
   const loadData = useCallback(async () => {
@@ -118,10 +128,10 @@ export default function TransaksiScreen() {
     }
   }, [sessionLoaded, isCloudMode, loadData]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await loadData();
-  };
+  }, [loadData]);
 
   // Filtered transaksi list
   const filteredTransaksi = useMemo(() => {
@@ -136,7 +146,10 @@ export default function TransaksiScreen() {
     return list;
   }, [transaksiList, filterJenis, canViewAll, session]);
 
-  const selectedBarang = barangList.find((b) => b.id === selectedBarangId) || barangList[0];
+  const selectedBarang = useMemo(
+    () => barangList.find((b) => b.id === selectedBarangId) || barangList[0],
+    [barangList, selectedBarangId]
+  );
   const parsedJumlah = Math.max(1, parseInt(jumlahInput, 10) || 1);
   const estimasiStokAkhir = selectedBarang
     ? jenisTransaksi === 'masuk'
@@ -235,62 +248,12 @@ export default function TransaksiScreen() {
     setJumlahInput(String(next));
   };
 
-  const formatTanggal = (tanggal: string) => tanggal;
+  const keyExtractor = useCallback((item: TransaksiStok) => String(item.id), []);
 
-  const renderTransaksiItem = ({ item }: { item: TransaksiStok }) => {
-    const isMasuk = item.jenis === 'masuk';
-    const isKoreksi = item.jenis === 'koreksi';
-    const badgeColor = isMasuk
-      ? UI.colors.success
-      : isKoreksi
-      ? UI.colors.warning
-      : UI.colors.danger;
-    const badgeBg = isMasuk ? '#dcfce7' : isKoreksi ? '#fef9c3' : '#fee2e2';
-    const icon = isMasuk ? 'arrow-down-circle' : isKoreksi ? 'refresh-cw' : 'arrow-up-circle';
-    const sign = isMasuk ? '+' : isKoreksi ? '±' : '-';
-
-    return (
-      <View style={styles.trxCard}>
-        <View style={styles.trxIconWrap}>
-          <Feather name={icon as any} size={22} color={badgeColor} />
-        </View>
-        <View style={styles.trxContent}>
-          <View style={styles.trxTopRow}>
-            <Text style={styles.trxNamaBarang} numberOfLines={1}>
-              {item.nama_barang}
-            </Text>
-            <View style={[styles.jenisBadge, { backgroundColor: badgeBg }]}>
-              <Text style={[styles.jenisBadgeText, { color: badgeColor }]}>
-                {isMasuk ? 'Masuk' : isKoreksi ? 'Koreksi' : 'Keluar'}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.trxMetaRow}>
-            <Text style={styles.trxJumlah}>
-              {sign}
-              {item.jumlah} {item.satuan}
-            </Text>
-            <Text style={styles.trxDot}>·</Text>
-            <Text style={styles.trxSisa}>Sisa: {item.sisa_stok}</Text>
-          </View>
-          <View style={styles.trxFooterRow}>
-            <Feather name="user" size={11} color={UI.colors.muted} />
-            <Text style={styles.trxOperator} numberOfLines={1}>
-              {item.operator}
-            </Text>
-            <Text style={styles.trxDot}>·</Text>
-            <Feather name="clock" size={11} color={UI.colors.muted} />
-            <Text style={styles.trxTanggal}>{formatTanggal(item.tanggal)}</Text>
-          </View>
-          {item.catatan ? (
-            <Text style={styles.trxCatatan} numberOfLines={1}>
-              📝 {item.catatan}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-    );
-  };
+  const renderTransaksiItem = useCallback(
+    ({ item }: { item: TransaksiStok }) => <TransaksiCardItem item={item} />,
+    []
+  );
 
   if (sessionLoaded && (!session || (!canViewAll && !canViewOwn))) {
     return (
@@ -391,10 +354,14 @@ export default function TransaksiScreen() {
         ) : (
           <FlatList
             data={filteredTransaksi}
-            keyExtractor={(item) => String(item.id)}
+            keyExtractor={keyExtractor}
             renderItem={renderTransaksiItem}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
             refreshControl={
               <RefreshControl
                 refreshing={isRefreshing}
@@ -420,12 +387,13 @@ export default function TransaksiScreen() {
       {/* ══════════════════════════════════════════
           MODAL: FORM TRANSAKSI BARANG MASUK / KELUAR
           ══════════════════════════════════════════ */}
-      <Modal
-        visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
-      >
+      {modalVisible && (
+        <Modal
+          visible={true}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setModalVisible(false)}
+        >
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             {/* Modal Header */}
@@ -639,6 +607,7 @@ export default function TransaksiScreen() {
           </View>
         </View>
       </Modal>
+      )}
     </SoftBlueBackdrop>
   );
 }

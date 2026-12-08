@@ -26,8 +26,8 @@ import {
 import { AccessDeniedView } from '../components/AccessDeniedView';
 import { showAppAlert } from '../utils/feedback';
 
-import { AuthSession } from '../types';
-import { getSavedSession } from '../services/authService';
+import { PresensiLog } from '../types';
+import { useAuth } from '../contexts/AuthContext';
 import { authorizeAction, hasPermission } from '../services/rbacService';
 import {
   getStoreSnapshot,
@@ -77,9 +77,96 @@ function calculateDistanceInMeters(
   return Math.round(R * c);
 }
 
+const presensiRowStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: UI.colors.borderSubtle,
+    gap: 8,
+  },
+  rowLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 0,
+  },
+  name: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: UI.colors.text,
+  },
+  meta: {
+    fontSize: 11,
+    color: UI.colors.secondary,
+    marginTop: 2,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: UI.radius.pill,
+    borderWidth: 1,
+  },
+  badgeInside: {
+    backgroundColor: UI.colors.successBg,
+    borderColor: UI.colors.successBorder,
+  },
+  badgeOutside: {
+    backgroundColor: UI.colors.dangerBg,
+    borderColor: UI.colors.dangerBorder,
+  },
+  badgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  badgeTextInside: { color: UI.colors.success },
+  badgeTextOutside: { color: UI.colors.dangerDark },
+});
+
+const PresensiLogRow = React.memo(function PresensiLogRow({
+  log,
+  isLast,
+}: {
+  log: PresensiLog;
+  isLast: boolean;
+}) {
+  return (
+    <View style={[presensiRowStyles.row, isLast && presensiRowStyles.rowLast]}>
+      <View style={{ flex: 1 }}>
+        <Text style={presensiRowStyles.name}>
+          {log.nama} ({log.role})
+        </Text>
+        <Text style={presensiRowStyles.meta}>
+          {log.tanggal} • {log.waktu} • {log.jarak_meter}m
+        </Text>
+      </View>
+      <View
+        style={[
+          presensiRowStyles.badge,
+          log.dalam_area ? presensiRowStyles.badgeInside : presensiRowStyles.badgeOutside,
+        ]}
+      >
+        <Text
+          style={[
+            presensiRowStyles.badgeText,
+            log.dalam_area
+              ? presensiRowStyles.badgeTextInside
+              : presensiRowStyles.badgeTextOutside,
+          ]}
+        >
+          {log.dalam_area ? 'Dalam Area' : 'Luar Area'}
+        </Text>
+      </View>
+    </View>
+  );
+});
+
 export default function LokasiScreen() {
-  const [session, setSession] = useState<AuthSession | null>(null);
-  const [sessionLoaded, setSessionLoaded] = useState<boolean>(false);
+  const { session, isLoading: authLoading } = useAuth();
+  const sessionLoaded = !authLoading;
   const [storeSnapshot, setStoreSnapshot] = useState(() => getStoreSnapshot());
 
   const { warehouseConfig, presensiLogs } = storeSnapshot;
@@ -88,6 +175,18 @@ export default function LokasiScreen() {
     latitude: warehouseConfig.latitude,
     longitude: warehouseConfig.longitude,
   });
+  const [mapEmbedCoords, setMapEmbedCoords] = useState<{
+    latitude: number;
+    longitude: number;
+  }>({
+    latitude: warehouseConfig.latitude,
+    longitude: warehouseConfig.longitude,
+  });
+  const lastMapCoordsRef = useRef<{ latitude: number; longitude: number }>({
+    latitude: warehouseConfig.latitude,
+    longitude: warehouseConfig.longitude,
+  });
+  const lastGeocodedCoordsRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   const [currentAddress, setCurrentAddress] = useState<string>(warehouseConfig.alamat_gudang);
   const [isGeocodingLoading, setIsGeocodingLoading] = useState<boolean>(false);
@@ -108,40 +207,58 @@ export default function LokasiScreen() {
   const [mapZoom, setMapZoom] = useState<number>(17);
 
   useEffect(() => {
-    let active = true;
-    getSavedSession()
-      .then((saved) => {
-        if (active) {
-          setSession(saved);
-          setSessionLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (active) setSessionLoaded(true);
-      });
-
     const unsub = subscribeInventoryStore(() => {
       const snap = getStoreSnapshot();
       setStoreSnapshot(snap);
-      setGeofenceRadius(snap.warehouseConfig.radius_geofence);
+      setGeofenceRadius((prev) =>
+        prev === snap.warehouseConfig.radius_geofence
+          ? prev
+          : snap.warehouseConfig.radius_geofence
+      );
     });
 
     return () => {
-      active = false;
       unsub();
     };
   }, []);
 
-  const canAdminGeofence = hasPermission(session, 'location:geofence_admin');
-  const canPresensi = hasPermission(session, 'location:presensi');
-  const canMonitorStaff = hasPermission(session, 'staff:monitor');
+  const permissions = useMemo(
+    () => ({
+      canViewLocation: Boolean(session && authorizeAction(session, 'location:view').allowed),
+      canAdminGeofence: hasPermission(session, 'location:geofence_admin'),
+      canPresensi: hasPermission(session, 'location:presensi'),
+      canMonitorStaff: hasPermission(session, 'staff:monitor'),
+    }),
+    [session]
+  );
+
+  const { canViewLocation, canAdminGeofence, canPresensi, canMonitorStaff } = permissions;
+
+  // Perbarui URL peta embed hanya ketika pergeseran >= 10m agar WebView tidak terus reload saat GPS jitter
+  const applyCoords = React.useCallback(
+    (nextCoords: { latitude: number; longitude: number }) => {
+      setCoords(nextCoords);
+      const prevMap = lastMapCoordsRef.current;
+      const movedMeters = calculateDistanceInMeters(
+        nextCoords.latitude,
+        nextCoords.longitude,
+        prevMap.latitude,
+        prevMap.longitude
+      );
+      if (movedMeters >= 10) {
+        lastMapCoordsRef.current = nextCoords;
+        setMapEmbedCoords(nextCoords);
+      }
+    },
+    []
+  );
 
   const googleMapsEmbedUrl = useMemo(() => {
-    const lat = coords.latitude;
-    const lng = coords.longitude;
+    const lat = mapEmbedCoords.latitude;
+    const lng = mapEmbedCoords.longitude;
     const mapTypeParam = mapViewType === 'satellite' ? 'k' : 'm';
     return `https://maps.google.com/maps?q=${lat},${lng}&hl=id&t=${mapTypeParam}&z=${mapZoom}&output=embed`;
-  }, [coords.latitude, coords.longitude, mapViewType, mapZoom]);
+  }, [mapEmbedCoords.latitude, mapEmbedCoords.longitude, mapViewType, mapZoom]);
 
   const distanceToGeofence = useMemo(() => {
     return calculateDistanceInMeters(
@@ -154,8 +271,22 @@ export default function LokasiScreen() {
 
   const isInsideGeofence = distanceToGeofence <= geofenceRadius;
 
-  // REVERSE GEOCODING
+  // REVERSE GEOCODING (dibatasi threshold >= 15m agar tidak memanggil sensor & setState berulang saat tracking)
   useEffect(() => {
+    const prevGeo = lastGeocodedCoordsRef.current;
+    if (prevGeo) {
+      const movedMeters = calculateDistanceInMeters(
+        coords.latitude,
+        coords.longitude,
+        prevGeo.latitude,
+        prevGeo.longitude
+      );
+      if (movedMeters < 15) {
+        return;
+      }
+    }
+    lastGeocodedCoordsRef.current = { latitude: coords.latitude, longitude: coords.longitude };
+
     let isMounted = true;
 
     Location.reverseGeocodeAsync({
@@ -223,7 +354,7 @@ export default function LokasiScreen() {
       const newLat = position.coords.latitude;
       const newLng = position.coords.longitude;
 
-      setCoords({ latitude: newLat, longitude: newLng });
+      applyCoords({ latitude: newLat, longitude: newLng });
       setIsRealGPSActive(true);
       showAppAlert(
         'GPS Asli Terhubung',
@@ -273,7 +404,7 @@ export default function LokasiScreen() {
     }
     setIsRealGPSActive(false);
     setShowGeofenceBanner(true);
-    setCoords({
+    applyCoords({
       latitude: warehouseConfig.latitude,
       longitude: warehouseConfig.longitude,
     });
@@ -291,7 +422,7 @@ export default function LokasiScreen() {
       watchSubscriptionRef.current = null;
       setIsLiveTracking(false);
     }
-    setCoords({
+    applyCoords({
       latitude: OUTSIDE_LOCATION.latitude,
       longitude: OUTSIDE_LOCATION.longitude,
     });
@@ -327,7 +458,7 @@ export default function LokasiScreen() {
           distanceInterval: 1,
         },
         (location) => {
-          setCoords({
+          applyCoords({
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
           });
@@ -378,7 +509,7 @@ export default function LokasiScreen() {
       const results = await Location.geocodeAsync(customAddressInput.trim());
       if (results && results.length > 0) {
         const { latitude, longitude } = results[0];
-        setCoords({ latitude, longitude });
+        applyCoords({ latitude, longitude });
         setCurrentAddress(customAddressInput.trim());
         setIsRealGPSActive(false);
         if (isLiveTracking && watchSubscriptionRef.current) {
@@ -445,7 +576,7 @@ export default function LokasiScreen() {
       });
   };
 
-  if (sessionLoaded && (!session || !authorizeAction(session, 'location:view').allowed)) {
+  if (sessionLoaded && !canViewLocation) {
     return (
       <SoftBlueBackdrop>
         <SafeAreaView style={styles.safeArea}>
@@ -521,7 +652,7 @@ export default function LokasiScreen() {
                 })
               ) : (
                 <WebView
-                  key={`${coords.latitude}-${coords.longitude}-${mapViewType}-${mapZoom}`}
+                  key={mapViewType}
                   source={{ uri: googleMapsEmbedUrl }}
                   style={styles.mapWebView}
                   javaScriptEnabled={true}
@@ -891,37 +1022,11 @@ export default function LokasiScreen() {
             <View style={[styles.toolsCard, { marginTop: 12 }]}>
               <Text style={styles.toolsSectionTitle}>Riwayat Presensi Staff Gudang</Text>
               {presensiLogs.map((log, idx) => (
-                <View
+                <PresensiLogRow
                   key={log.id}
-                  style={[
-                    styles.presensiLogRow,
-                    idx === presensiLogs.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 },
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.presensiLogName}>
-                      {log.nama} ({log.role})
-                    </Text>
-                    <Text style={styles.presensiLogMeta}>
-                      {log.tanggal} • {log.waktu} • {log.jarak_meter}m
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.geofenceStatusBadge,
-                      log.dalam_area ? styles.badgeInside : styles.badgeOutside,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.geofenceStatusText,
-                        { color: log.dalam_area ? UI.colors.success : UI.colors.dangerDark },
-                      ]}
-                    >
-                      {log.dalam_area ? 'Dalam Area' : 'Luar Area'}
-                    </Text>
-                  </View>
-                </View>
+                  log={log}
+                  isLast={idx === presensiLogs.length - 1}
+                />
               ))}
             </View>
           )}

@@ -63,6 +63,9 @@ interface PerformanceContextValue {
 }
 
 const PerformanceContext = createContext<PerformanceContextValue | undefined>(undefined);
+const PerformanceRecorderContext = createContext<
+  PerformanceContextValue['recordProfilerRender'] | undefined
+>(undefined);
 
 function nowHighRes(): number {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
@@ -432,9 +435,14 @@ export function PerformanceProvider({ children }: { children: React.ReactNode })
     []
   );
 
+  const effectiveMetrics = useMemo<PerformanceLiveMetrics>(
+    () => (shouldMonitor ? metrics : { ...metrics, isMonitorRunning: false }),
+    [shouldMonitor, metrics]
+  );
+
   const value = useMemo<PerformanceContextValue>(
     () => ({
-      metrics: shouldMonitor ? metrics : { ...metrics, isMonitorRunning: false },
+      metrics: effectiveMetrics,
       overlayEnabled,
       setOverlayEnabled,
       setMonitorScreenActive,
@@ -450,8 +458,7 @@ export function PerformanceProvider({ children }: { children: React.ReactNode })
       recordProfilerRender,
     }),
     [
-      shouldMonitor,
-      metrics,
+      effectiveMetrics,
       overlayEnabled,
       isRecording,
       recordingRemainingSec,
@@ -466,7 +473,19 @@ export function PerformanceProvider({ children }: { children: React.ReactNode })
     ]
   );
 
-  return <PerformanceContext.Provider value={value}>{children}</PerformanceContext.Provider>;
+  return (
+    <PerformanceRecorderContext.Provider value={recordProfilerRender}>
+      <PerformanceContext.Provider value={value}>{children}</PerformanceContext.Provider>
+    </PerformanceRecorderContext.Provider>
+  );
+}
+
+export function usePerformanceRecorder(): PerformanceContextValue['recordProfilerRender'] {
+  const fn = useContext(PerformanceRecorderContext);
+  if (!fn) {
+    throw new Error('usePerformanceRecorder harus dipanggil di dalam <PerformanceProvider>.');
+  }
+  return fn;
 }
 
 export function usePerformance(): PerformanceContextValue {

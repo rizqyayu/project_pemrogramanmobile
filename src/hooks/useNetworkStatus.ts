@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 
 export type NetworkConnectionState = 'online' | 'offline' | 'reconnected';
@@ -158,14 +158,28 @@ export function useNetworkStatus(options?: UseNetworkStatusOptions): NetworkStat
 
   const isOffline = connectionStatus === 'offline';
   const isOnline = !isOffline;
+  const isConnected = netState?.isConnected ?? true;
+  const isInternetReachable = netState?.isInternetReachable ?? null;
+  const connectionType = netState?.type || 'unknown';
 
-  return {
-    status: connectionStatus,
-    isConnected: netState?.isConnected ?? true,
-    isInternetReachable: netState?.isInternetReachable ?? null,
-    isOffline,
-    isOnline,
-    connectionType: netState?.type || 'unknown',
-    refresh,
-  };
+  return useMemo(
+    () => ({
+      status: connectionStatus,
+      isConnected,
+      isInternetReachable,
+      isOffline,
+      isOnline,
+      connectionType,
+      refresh,
+    }),
+    [
+      connectionStatus,
+      isConnected,
+      isInternetReachable,
+      isOffline,
+      isOnline,
+      connectionType,
+      refresh,
+    ]
+  );
 }

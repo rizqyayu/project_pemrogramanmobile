@@ -1,4 +1,4 @@
-import React, { Profiler, useEffect, useRef } from 'react';
+import React, { Profiler, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -6,7 +6,7 @@ import { OfflineBanner } from '../components/OfflineBanner';
 import { PerformanceOverlay } from '../components/PerformanceOverlay';
 import { AppStateProvider, useAppState } from '../contexts/AppStateContext';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
-import { PerformanceProvider, usePerformance } from '../contexts/PerformanceContext';
+import { PerformanceProvider, usePerformanceRecorder } from '../contexts/PerformanceContext';
 import { UI } from '../constants/uiTokens';
 import { authorizeAction } from '../services/rbacService';
 
@@ -23,11 +23,25 @@ import { authorizeAction } from '../services/rbacService';
 function RootNavigatorWithGuard() {
   const { session, isLoading, signOut } = useAuth();
   const { isHydrated, preferences } = useAppState();
-  const { recordProfilerRender } = usePerformance();
+  const recordProfilerRender = usePerformanceRecorder();
   const segments = useSegments();
   const isClearingInvalidRef = useRef(false);
 
-  const sessionValid = session ? authorizeAction(session, 'dashboard:view').allowed : false;
+  const sessionValid = useMemo(
+    () => (session ? authorizeAction(session, 'dashboard:view').allowed : false),
+    [session]
+  );
+
+  const stackScreenOptions = useMemo(
+    () => ({
+      headerShown: false,
+      contentStyle: {
+        backgroundColor: preferences.theme === 'dark' ? '#0B1220' : '#F4F8FF',
+      },
+      animation: 'slide_from_right' as const,
+    }),
+    [preferences.theme]
+  );
 
   useEffect(() => {
     if (isLoading || !isHydrated) return;
@@ -71,15 +85,7 @@ function RootNavigatorWithGuard() {
 
       {/* Stack Navigator membungkus semua halaman aplikasi dengan React Profiler */}
       <Profiler id="EduStockNavigation" onRender={recordProfilerRender}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: {
-            backgroundColor: preferences.theme === 'dark' ? '#0B1220' : '#F4F8FF',
-          },
-          animation: 'slide_from_right',
-        }}
-      >
+      <Stack screenOptions={stackScreenOptions}>
         {/* Rute 1: Halaman Login & Daftar Akun EduStock (src/app/index.tsx) */}
         <Stack.Screen
           name="index"

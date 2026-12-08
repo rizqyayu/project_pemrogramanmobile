@@ -21,6 +21,13 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { AccessDeniedView } from '../components/AccessDeniedView';
 import {
+  DashboardActivityRow,
+  DashboardAlertRow,
+  MutasiHistoryModal,
+  StockMutationModal,
+  StockSubmitPayload,
+} from '../components/DashboardOptimizedSections';
+import {
   PrimaryGradientButton,
   SecondaryOutlineButton,
   SoftBlueBackdrop,
@@ -73,6 +80,10 @@ import {
 } from '../services/inventoryStore';
 
 
+const formatRupiah = (num: number) => {
+  return 'Rp ' + Number(num).toLocaleString('id-ID');
+};
+
 /**
  * =========================================================================
  * HALAMAN 2: DASHBOARD DENGAN RBAC PENUH (src/app/dashboard.tsx)
@@ -97,11 +108,8 @@ export default function DashboardScreen() {
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState<boolean>(false);
 
-  // State Form Modal Interaktif: Stok Masuk & Stok Keluar
+  // State Form Modal Interaktif: Stok Masuk & Stok Keluar (draft input diisolasi dalam StockMutationModal)
   const [stokModalType, setStokModalType] = useState<'masuk' | 'keluar' | null>(null);
-  const [selectedBarangId, setSelectedBarangId] = useState<number>(1);
-  const [jumlahInput, setJumlahInput] = useState<string>('5');
-  const [catatanInput, setCatatanInput] = useState<string>('');
 
   // State Modal Koreksi Stok (Admin Gudang)
   const [isKoreksiModalVisible, setIsKoreksiModalVisible] = useState<boolean>(false);
@@ -126,7 +134,6 @@ export default function DashboardScreen() {
 
   // State Modal Utama Bottom Nav: Mutasi, Laporan, Menu + Ganti Peran
   const [isMutasiModalVisible, setIsMutasiModalVisible] = useState<boolean>(false);
-  const [mutasiFilter, setMutasiFilter] = useState<'semua' | 'masuk' | 'keluar'>('semua');
   const [isLaporanModalVisible, setIsLaporanModalVisible] = useState<boolean>(false);
   const [isMenuModalVisible, setIsMenuModalVisible] = useState<boolean>(false);
   const [menuViewMode, setMenuViewMode] = useState<'menu' | 'role'>('menu');
@@ -177,20 +184,40 @@ export default function DashboardScreen() {
     [isCloudMode, cloudBarangList, barangList, localAlertItems]
   );
 
-  // Hak Akses RBAC Turunan dari Token & Session
+  // Hak Akses RBAC Turunan dari Token & Session (dimemoize per perubahan session)
   const isAdmin = currentUser.role === 'Admin Gudang';
   const isStaff = currentUser.role === 'Staff Inventory';
   const isManager = currentUser.role === 'Pemilik Toko / Manajer';
 
-  const canMutateStock = hasPermission(session, 'stock:masuk') && hasPermission(session, 'stock:keluar');
-  const canScanBarcode = hasPermission(session, 'barcode:scan');
-  const canViewReports = hasPermission(session, 'report:view');
-  const canSubmitKoreksi = hasPermission(session, 'stock:koreksi_submit');
-  const canApproveKoreksi = hasPermission(session, 'stock:koreksi_approve');
-  const canManageUsers = hasPermission(session, 'users:manage');
-  const canConfigWarehouse = hasPermission(session, 'warehouse:config');
-  const canMonitorStaff = hasPermission(session, 'staff:monitor');
-  const canSwitchDemoRole = authorizeAction(session, 'demo:switch_role').allowed;
+  const rbacPermissions = useMemo(
+    () => ({
+      canViewDashboard: Boolean(session && authorizeAction(session, 'dashboard:view').allowed),
+      canMutateStock:
+        hasPermission(session, 'stock:masuk') && hasPermission(session, 'stock:keluar'),
+      canScanBarcode: hasPermission(session, 'barcode:scan'),
+      canViewReports: hasPermission(session, 'report:view'),
+      canSubmitKoreksi: hasPermission(session, 'stock:koreksi_submit'),
+      canApproveKoreksi: hasPermission(session, 'stock:koreksi_approve'),
+      canManageUsers: hasPermission(session, 'users:manage'),
+      canConfigWarehouse: hasPermission(session, 'warehouse:config'),
+      canMonitorStaff: hasPermission(session, 'staff:monitor'),
+      canSwitchDemoRole: authorizeAction(session, 'demo:switch_role').allowed,
+    }),
+    [session]
+  );
+
+  const {
+    canViewDashboard,
+    canMutateStock,
+    canScanBarcode,
+    canViewReports,
+    canSubmitKoreksi,
+    canApproveKoreksi,
+    canManageUsers,
+    canConfigWarehouse,
+    canMonitorStaff,
+    canSwitchDemoRole,
+  } = rbacPermissions;
 
   // Scope riwayat transaksi: Staff hanya melihat miliknya, Admin & Manajer melihat semua
   const scopedTransaksiList = useMemo(
@@ -219,44 +246,45 @@ export default function DashboardScreen() {
   );
 
   // Buka Modal Formulir Stok Masuk / Keluar (Dengan Guard RBAC)
-  const openStokModal = (type: 'masuk' | 'keluar') => {
-    const perm = type === 'masuk' ? 'stock:masuk' : 'stock:keluar';
-    const auth = authorizeAction(session, perm);
-    if (!auth.allowed) {
-      showAppAlert('Akses Ditolak (403)', auth.reason || 'Anda tidak memiliki izin transaksi stok.');
-      return;
-    }
+  const openStokModal = useCallback(
+    (type: 'masuk' | 'keluar') => {
+      const perm = type === 'masuk' ? 'stock:masuk' : 'stock:keluar';
+      const auth = authorizeAction(session, perm);
+      if (!auth.allowed) {
+        showAppAlert('Akses Ditolak (403)', auth.reason || 'Anda tidak memiliki izin transaksi stok.');
+        return;
+      }
 
-    setStokModalType(type);
-    setJumlahInput('5');
-    setCatatanInput(type === 'masuk' ? 'Pengadaan Stok Baru' : 'Distribusi Unit Lab');
-    if (barangList.length > 0) {
-      setSelectedBarangId(barangList[0].id);
-    }
-  };
+      setStokModalType(type);
+    },
+    [session]
+  );
 
-  const changeJumlah = (delta: number) => {
-    const current = parseInt(jumlahInput, 10) || 0;
-    const next = Math.max(1, current + delta);
-    setJumlahInput(String(next));
-  };
+  const handleCloseStokModal = useCallback(() => {
+    setStokModalType(null);
+  }, []);
 
-  const selectedBarang = barangList.find((b) => b.id === selectedBarangId) || barangList[0];
-  const parsedJumlah = parseInt(jumlahInput, 10) || 0;
-  const estimasiStokAkhir = selectedBarang
-    ? stokModalType === 'masuk'
-      ? selectedBarang.stok + parsedJumlah
-      : selectedBarang.stok - parsedJumlah
-    : 0;
-  const isStokKurang =
-    stokModalType === 'keluar' && selectedBarang && parsedJumlah > selectedBarang.stok;
+  const handleCloseMutasiModal = useCallback(() => {
+    setIsMutasiModalVisible(false);
+  }, []);
+
+  const handleNavigateBarang = useCallback(() => {
+    router.push('/barang');
+  }, []);
 
   // Handler Simpan Transaksi Stok Masuk / Keluar melalui Store / Cloud Supabase yang dilindungi RBAC
-  const handleSimpanTransaksi = async () => {
-    if (!stokModalType || !selectedBarang) return;
+  const handleSimpanTransaksi = async ({
+    jenis,
+    barang,
+    jumlah,
+    catatan,
+  }: StockSubmitPayload) => {
+    if (!barang) return;
 
-    if (isCloudMode && session && selectedBarang.cloud_id) {
-      const perm = stokModalType === 'masuk' ? 'stock:masuk' : 'stock:keluar';
+    const estimasiAkhir = jenis === 'masuk' ? barang.stok + jumlah : barang.stok - jumlah;
+
+    if (isCloudMode && session && barang.cloud_id) {
+      const perm = jenis === 'masuk' ? 'stock:masuk' : 'stock:keluar';
       const auth = authorizeAction(session, perm);
       if (!auth.allowed) {
         showAppAlert(`Ditolak (${auth.statusCode})`, auth.reason || 'Akses ditolak.');
@@ -264,10 +292,10 @@ export default function DashboardScreen() {
       }
 
       const cloudRes = await recordCloudStockMutation(session, {
-        barang: selectedBarang,
-        jenis: stokModalType,
-        jumlah: parsedJumlah,
-        catatan: catatanInput,
+        barang,
+        jenis,
+        jumlah,
+        catatan,
       });
 
       if (!cloudRes.ok) {
@@ -275,7 +303,7 @@ export default function DashboardScreen() {
         return;
       }
 
-      const isMasuk = stokModalType === 'masuk';
+      const isMasuk = jenis === 'masuk';
       const actionLabel = isMasuk ? 'Stok Masuk' : 'Stok Keluar';
       const sign = isMasuk ? '+' : '-';
       setStokModalType(null);
@@ -284,18 +312,18 @@ export default function DashboardScreen() {
       showAppAlert(
         `Sukses Catat ${actionLabel} (Cloud)`,
         `Transaksi tersimpan di Supabase!\n\n` +
-          `Barang: ${selectedBarang.nama_barang}\n` +
-          `Perubahan: ${sign}${parsedJumlah} ${selectedBarang.satuan}\n` +
-          `Sisa Stok: ${cloudRes.updatedBarang?.stok ?? estimasiStokAkhir} ${selectedBarang.satuan}`
+          `Barang: ${barang.nama_barang}\n` +
+          `Perubahan: ${sign}${jumlah} ${barang.satuan}\n` +
+          `Sisa Stok: ${cloudRes.updatedBarang?.stok ?? estimasiAkhir} ${barang.satuan}`
       );
       return;
     }
 
     const result = recordStockMutation(session, {
-      id_barang: selectedBarang.id,
-      jenis: stokModalType,
-      jumlah: parsedJumlah,
-      catatan: catatanInput,
+      id_barang: barang.id,
+      jenis,
+      jumlah,
+      catatan,
     });
 
     if (!result.ok) {
@@ -303,7 +331,7 @@ export default function DashboardScreen() {
       return;
     }
 
-    const isMasuk = stokModalType === 'masuk';
+    const isMasuk = jenis === 'masuk';
     const actionLabel = isMasuk ? 'Stok Masuk' : 'Stok Keluar';
     const sign = isMasuk ? '+' : '-';
     setStokModalType(null);
@@ -311,10 +339,10 @@ export default function DashboardScreen() {
     showAppAlert(
       `Sukses Catat ${actionLabel}`,
       `Transaksi berhasil disimpan!\n\n` +
-        `Barang: ${selectedBarang.nama_barang}\n` +
-        `Perubahan: ${sign}${parsedJumlah} ${selectedBarang.satuan}\n` +
-        `Stok Sekarang: ${result.data?.sisa_stok} ${selectedBarang.satuan}\n` +
-        `Catatan: ${catatanInput || '-'}\n` +
+        `Barang: ${barang.nama_barang}\n` +
+        `Perubahan: ${sign}${jumlah} ${barang.satuan}\n` +
+        `Stok Sekarang: ${result.data?.sisa_stok} ${barang.satuan}\n` +
+        `Catatan: ${catatan || '-'}\n` +
         `Operator: ${currentUser.name} (${currentUser.role})`
     );
   };
@@ -423,9 +451,40 @@ export default function DashboardScreen() {
     showAppAlert('Pengaturan Disimpan', res.message);
   };
 
-  const formatRupiah = (num: number) => {
-    return 'Rp ' + Number(num).toLocaleString('id-ID');
-  };
+  // Kalkulasi Finansial Inventaris (Hanya relevan untuk Admin & Manajer)
+  const totalAsetBeli = useMemo(() => {
+    return barangList.reduce((acc, b) => acc + b.harga_beli * b.stok, 0);
+  }, [barangList]);
+
+  const totalNilaiJual = useMemo(() => {
+    return barangList.reduce((acc, b) => acc + b.harga_jual * b.stok, 0);
+  }, [barangList]);
+
+  const potensiMargin = totalNilaiJual - totalAsetBeli;
+  const persentaseMargin = useMemo(
+    () => (totalAsetBeli > 0 ? ((potensiMargin / totalAsetBeli) * 100).toFixed(1) : '0'),
+    [potensiMargin, totalAsetBeli]
+  );
+
+  const kategoriSummary = useMemo(() => {
+    const map = new Map<string, { count: number; totalStok: number; totalNilai: number }>();
+    for (const b of barangList) {
+      const current = map.get(b.kategori) || { count: 0, totalStok: 0, totalNilai: 0 };
+      current.count += 1;
+      current.totalStok += b.stok;
+      current.totalNilai += b.harga_beli * b.stok;
+      map.set(b.kategori, current);
+    }
+    return Array.from(map.entries()).map(([kategori, val]) => ({
+      kategori,
+      ...val,
+    }));
+  }, [barangList]);
+
+  const totalSkuForBar = Math.max(
+    1,
+    summary.statusAman + summary.statusMenipis + summary.statusHabis
+  );
 
   // Handler Ganti Peran Demo (Hanya diizinkan saat sesi demo aktif)
   const handleQuickSwitchRole = async (roleKey: 'admin' | 'staff' | 'manager') => {
@@ -446,46 +505,6 @@ export default function DashboardScreen() {
       showAppAlert('Gagal Ganti Peran', err?.message || 'Terjadi kesalahan sistem.');
     }
   };
-
-  // Kalkulasi Finansial Inventaris (Hanya relevan untuk Admin & Manajer)
-  const totalAsetBeli = useMemo(() => {
-    return barangList.reduce((acc, b) => acc + b.harga_beli * b.stok, 0);
-  }, [barangList]);
-
-  const totalNilaiJual = useMemo(() => {
-    return barangList.reduce((acc, b) => acc + b.harga_jual * b.stok, 0);
-  }, [barangList]);
-
-  const potensiMargin = totalNilaiJual - totalAsetBeli;
-  const persentaseMargin =
-    totalAsetBeli > 0 ? ((potensiMargin / totalAsetBeli) * 100).toFixed(1) : '0';
-
-  const kategoriSummary = useMemo(() => {
-    const map = new Map<string, { count: number; totalStok: number; totalNilai: number }>();
-    for (const b of barangList) {
-      const current = map.get(b.kategori) || { count: 0, totalStok: 0, totalNilai: 0 };
-      current.count += 1;
-      current.totalStok += b.stok;
-      current.totalNilai += b.harga_beli * b.stok;
-      map.set(b.kategori, current);
-    }
-    return Array.from(map.entries()).map(([kategori, val]) => ({
-      kategori,
-      ...val,
-    }));
-  }, [barangList]);
-
-  const filteredMutasiList = useMemo(() => {
-    if (mutasiFilter === 'semua') return scopedTransaksiList;
-    return scopedTransaksiList.filter((t) => t.jenis === mutasiFilter);
-  }, [mutasiFilter, scopedTransaksiList]);
-
-  const countMutasiMasuk = scopedTransaksiList.filter((t) => t.jenis === 'masuk').length;
-  const countMutasiKeluar = scopedTransaksiList.filter((t) => t.jenis === 'keluar').length;
-  const totalSkuForBar = Math.max(
-    1,
-    summary.statusAman + summary.statusMenipis + summary.statusHabis
-  );
 
   const loadDashboardData = useCallback(async () => {
     setIsLoading(true);
@@ -582,7 +601,7 @@ export default function DashboardScreen() {
   }
 
   // Guard Route: Jika belum terautentikasi / token tidak ada -> Tolak Akses
-  if (!session || !authorizeAction(session, 'dashboard:view').allowed) {
+  if (!session || !canViewDashboard) {
     return (
       <SoftBlueBackdrop>
         <SafeAreaView style={styles.safeArea}>
@@ -1428,51 +1447,14 @@ export default function DashboardScreen() {
                 <Text style={styles.alertEmptyText}>Semua stok dalam kondisi aman.</Text>
               </View>
             ) : (
-              alertItems.map((item: Barang, idx: number) => {
-                const isHabis = item.stok === 0;
-                const isLast = idx === alertItems.length - 1;
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={[styles.alertItemCard, isLast && { marginBottom: 0 }]}
-                    activeOpacity={0.78}
-                    onPress={() => router.push('/barang')}
-                  >
-                    <View style={styles.alertItemBody}>
-                      <View style={styles.alertItemTopRow}>
-                        <Text style={styles.alertItemTitle} numberOfLines={1}>
-                          {item.nama_barang}
-                        </Text>
-                        <View
-                          style={[
-                            styles.statusPillSmall,
-                            isHabis
-                              ? { backgroundColor: UI.colors.dangerBg, borderColor: UI.colors.dangerBorder }
-                              : { backgroundColor: UI.colors.warningBg, borderColor: UI.colors.warningBorder },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusPillSmallText,
-                              { color: isHabis ? UI.colors.dangerDark : UI.colors.warningDark },
-                            ]}
-                          >
-                            {item.status_stok}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text style={styles.alertItemSpecs}>
-                        {item.kode_barang} • Sisa{' '}
-                        <Text style={styles.boldRed}>
-                          {item.stok} {item.satuan}
-                        </Text>{' '}
-                        (Min {item.stok_minimum}) • {item.lokasi_rak}
-                      </Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={UI.colors.muted} />
-                  </TouchableOpacity>
-                );
-              })
+              alertItems.map((item: Barang, idx: number) => (
+                <DashboardAlertRow
+                  key={item.id}
+                  item={item}
+                  isLast={idx === alertItems.length - 1}
+                  onPress={handleNavigateBarang}
+                />
+              ))
             )}
           </View>
 
@@ -1493,58 +1475,13 @@ export default function DashboardScreen() {
                 <Text style={styles.emptyMutasiText}>Belum ada transaksi untuk akun Anda.</Text>
               </View>
             ) : (
-              scopedTransaksiList.map((trx: TransaksiStok, index: number) => {
-                const isMasuk = trx.jenis === 'masuk';
-                const isLast = index === scopedTransaksiList.length - 1;
-
-                return (
-                  <View
-                    key={trx.id}
-                    style={[styles.activityItem, isLast && { borderBottomWidth: 0 }]}
-                  >
-                    <View
-                      style={[
-                        styles.activityCircle,
-                        { backgroundColor: isMasuk ? UI.colors.successBg : UI.colors.dangerBg },
-                      ]}
-                    >
-                      <Feather
-                        name={isMasuk ? 'arrow-down-left' : 'arrow-up-right'}
-                        size={15}
-                        color={isMasuk ? UI.colors.success : UI.colors.dangerDark}
-                      />
-                    </View>
-                    <View style={styles.activityDetails}>
-                      <View style={styles.activityTopLine}>
-                        <Text style={styles.activityItemName} numberOfLines={1}>
-                          {trx.nama_barang}
-                        </Text>
-                        <View
-                          style={[
-                            styles.activityQtyBadge,
-                            { backgroundColor: isMasuk ? UI.colors.successBg : UI.colors.dangerBg },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.activityItemDiff,
-                              { color: isMasuk ? UI.colors.success : UI.colors.dangerDark },
-                            ]}
-                          >
-                            {isMasuk ? `+${trx.jumlah}` : `-${trx.jumlah}`} {trx.satuan}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={styles.activityBottomLine}>
-                        <Text style={styles.activityMeta} numberOfLines={1}>
-                          {trx.tanggal} • {trx.operator} ({trx.role_operator})
-                        </Text>
-                        <Text style={styles.activityRemain}>Sisa: {trx.sisa_stok}</Text>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })
+              scopedTransaksiList.map((trx: TransaksiStok, index: number) => (
+                <DashboardActivityRow
+                  key={trx.id}
+                  trx={trx}
+                  isLast={index === scopedTransaksiList.length - 1}
+                />
+              ))
             )}
           </View>
 
@@ -1714,286 +1651,36 @@ export default function DashboardScreen() {
         {/* ============================================================= */}
         {/* MODAL FORMULIR TRANSAKSI: STOK MASUK & STOK KELUAR           */}
         {/* ============================================================= */}
-        <Modal
-          visible={stokModalType !== null}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setStokModalType(null)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View
-              style={[
-                styles.transaksiModalContent,
-                { paddingBottom: Math.max(insets.bottom, 20) },
-              ]}
-            >
-              <View style={styles.sheetHandle} />
-
-              <View style={styles.transaksiModalHeader}>
-                <TouchableOpacity
-                  style={styles.transaksiCloseBtn}
-                  onPress={() => setStokModalType(null)}
-                >
-                  <Feather name="arrow-left" size={18} color={UI.colors.text} />
-                </TouchableOpacity>
-                <Text style={styles.transaksiModalTitle}>Mutasi Stok</Text>
-                <View style={{ width: 34 }} />
-              </View>
-
-              {!canMutateStock ? (
-                <AccessDeniedView
-                  message="Peran Manajer Operasional hanya memiliki akses monitoring dan persetujuan koreksi stok."
-                  roleName={currentUser.role}
-                  actionLabel="Tutup"
-                  onAction={() => setStokModalType(null)}
-                />
-              ) : (
-                <>
-                  <View style={styles.formTypeSwitch}>
-                    <TouchableOpacity
-                      style={[
-                        styles.formTypePill,
-                        stokModalType === 'masuk' && styles.formTypePillActive,
-                      ]}
-                      onPress={() => {
-                        setStokModalType('masuk');
-                        if (catatanInput === 'Distribusi Unit Lab') {
-                          setCatatanInput('Pengadaan Stok Baru');
-                        }
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.formTypeText,
-                          stokModalType === 'masuk' && styles.formTypeTextActive,
-                        ]}
-                      >
-                        Stok Masuk
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.formTypePill,
-                        stokModalType === 'keluar' && styles.formTypePillActive,
-                      ]}
-                      onPress={() => {
-                        setStokModalType('keluar');
-                        if (catatanInput === 'Pengadaan Stok Baru') {
-                          setCatatanInput('Distribusi Unit Lab');
-                        }
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.formTypeText,
-                          stokModalType === 'keluar' && styles.formTypeTextActive,
-                        ]}
-                      >
-                        Stok Keluar
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 410 }}>
-                    <View style={styles.formSection}>
-                      <Text style={styles.formSectionLabel}>Pilih Barang *</Text>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.barangScrollPills}
-                      >
-                        {barangList.map((item) => {
-                          const isSelected = item.id === selectedBarang?.id;
-                          return (
-                            <TouchableOpacity
-                              key={item.id}
-                              style={[
-                                styles.barangSelectPill,
-                                isSelected && styles.barangSelectPillActive,
-                              ]}
-                              activeOpacity={0.75}
-                              onPress={() => setSelectedBarangId(item.id)}
-                            >
-                              <Text
-                                style={[
-                                  styles.barangSelectName,
-                                  isSelected && styles.barangSelectNameActive,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {item.nama_barang}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.barangSelectSub,
-                                  isSelected && styles.barangSelectSubActive,
-                                ]}
-                              >
-                                {item.kode_barang} • Stok: {item.stok} {item.satuan}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </ScrollView>
-                    </View>
-
-                    <View style={styles.formSection}>
-                      <Text style={styles.formSectionLabel}>
-                        {stokModalType === 'masuk' ? 'Jumlah Masuk *' : 'Jumlah Keluar *'}
-                      </Text>
-                      <View style={styles.stepperContainer}>
-                        <TouchableOpacity
-                          style={styles.stepBtn}
-                          activeOpacity={0.75}
-                          onPress={() => changeJumlah(-1)}
-                        >
-                          <Feather name="minus" size={17} color={UI.colors.text} />
-                        </TouchableOpacity>
-
-                        <TextInput
-                          style={styles.qtyInput}
-                          keyboardType="number-pad"
-                          value={jumlahInput}
-                          onChangeText={setJumlahInput}
-                          selectTextOnFocus
-                        />
-
-                        <TouchableOpacity
-                          style={styles.stepBtn}
-                          activeOpacity={0.75}
-                          onPress={() => changeJumlah(1)}
-                        >
-                          <Feather name="plus" size={17} color={UI.colors.text} />
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.quickAddPill}
-                          onPress={() => changeJumlah(5)}
-                        >
-                          <Text style={styles.quickAddText}>+5</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.quickAddPill}
-                          onPress={() => changeJumlah(10)}
-                        >
-                          <Text style={styles.quickAddText}>+10</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
-                    <View style={styles.formSection}>
-                      <Text style={styles.formSectionLabel}>Tanggal</Text>
-                      <View style={styles.dateReadonlyBox}>
-                        <Text style={styles.dateReadonlyText}>{todayFormatted}</Text>
-                        <Feather name="calendar" size={16} color={UI.colors.secondary} />
-                      </View>
-                    </View>
-
-                    <View style={styles.formSection}>
-                      <Text style={styles.formSectionLabel}>Keterangan</Text>
-                      <TextInput
-                        style={styles.catatanInput}
-                        placeholder="Masukkan keterangan (opsional)"
-                        placeholderTextColor={UI.colors.muted}
-                        value={catatanInput}
-                        onChangeText={setCatatanInput}
-                      />
-                    </View>
-
-                    {selectedBarang ? (
-                      <View
-                        style={[
-                          styles.calcPreviewCard,
-                          isStokKurang && styles.calcPreviewCardError,
-                        ]}
-                      >
-                        <Text style={styles.calcPreviewTitle}>Ringkasan Perubahan Stok</Text>
-                        <View style={styles.calcRow}>
-                          <Text style={styles.calcLabel}>Barang</Text>
-                          <Text style={styles.calcValue} numberOfLines={1}>
-                            {selectedBarang.nama_barang}
-                          </Text>
-                        </View>
-                        <View style={styles.calcRow}>
-                          <Text style={styles.calcLabel}>Stok Saat Ini</Text>
-                          <Text style={styles.calcValue}>
-                            {selectedBarang.stok} {selectedBarang.satuan}
-                          </Text>
-                        </View>
-                        <View style={styles.calcRow}>
-                          <Text style={styles.calcLabel}>
-                            Perubahan ({stokModalType === 'masuk' ? 'Masuk' : 'Keluar'})
-                          </Text>
-                          <Text
-                            style={[
-                              styles.calcValue,
-                              {
-                                color:
-                                  stokModalType === 'masuk'
-                                    ? UI.colors.success
-                                    : UI.colors.dangerDark,
-                                fontWeight: '800',
-                              },
-                            ]}
-                          >
-                            {stokModalType === 'masuk' ? `+${parsedJumlah}` : `-${parsedJumlah}`}{' '}
-                            {selectedBarang.satuan}
-                          </Text>
-                        </View>
-                        <View style={[styles.calcRow, styles.calcRowTotal]}>
-                          <Text style={styles.calcTotalLabel}>Estimasi Stok Akhir</Text>
-                          <Text
-                            style={[
-                              styles.calcTotalValue,
-                              isStokKurang && { color: UI.colors.dangerDark },
-                            ]}
-                          >
-                            {estimasiStokAkhir} {selectedBarang.satuan}
-                          </Text>
-                        </View>
-
-                        {isStokKurang ? (
-                          <View style={styles.errorWarnBox}>
-                            <Feather name="alert-circle" size={14} color={UI.colors.dangerDark} />
-                            <Text style={styles.errorWarnText}>
-                              Jumlah melebihi stok yang tersedia saat ini.
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    ) : null}
-                  </ScrollView>
-
-                  <View style={styles.modalActionButtons}>
-                    <SecondaryOutlineButton
-                      label="Batal"
-                      onPress={() => setStokModalType(null)}
-                      style={{ flex: 1 }}
-                    />
-                    <PrimaryGradientButton
-                      label="Simpan"
-                      disabled={Boolean(isStokKurang)}
-                      onPress={handleSimpanTransaksi}
-                      iconLeft={<Feather name="check" size={16} color="#FFFFFF" />}
-                      style={{ flex: 2 }}
-                    />
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
-        </Modal>
+        {stokModalType !== null && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={handleCloseStokModal}
+          >
+            <StockMutationModal
+              initialType={stokModalType}
+              canMutateStock={canMutateStock}
+              currentRole={currentUser.role}
+              barangList={barangList}
+              todayFormatted={todayFormatted}
+              bottomInset={insets.bottom}
+              onClose={handleCloseStokModal}
+              onSubmit={handleSimpanTransaksi}
+            />
+          </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* MODAL KOREKSI STOK (KHUSUS ADMIN GUDANG -> APPROVAL MANAJER)  */}
         {/* ============================================================= */}
-        <Modal
-          visible={isKoreksiModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsKoreksiModalVisible(false)}
-        >
+        {isKoreksiModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsKoreksiModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -2113,16 +1800,18 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* MODAL PERSETUJUAN KOREKSI STOK (KHUSUS MANAJER OPERASIONAL)   */}
         {/* ============================================================= */}
-        <Modal
-          visible={isApprovalModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsApprovalModalVisible(false)}
-        >
+        {isApprovalModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsApprovalModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -2222,16 +1911,18 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* MODAL KELOLA PENGGUNA (KHUSUS ADMIN GUDANG)                   */}
         {/* ============================================================= */}
-        <Modal
-          visible={isUsersModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsUsersModalVisible(false)}
-        >
+        {isUsersModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsUsersModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -2355,16 +2046,18 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* MODAL PENGATURAN GUDANG (KHUSUS ADMIN GUDANG)                 */}
         {/* ============================================================= */}
-        <Modal
-          visible={isWarehouseModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsWarehouseModalVisible(false)}
-        >
+        {isWarehouseModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsWarehouseModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -2459,224 +2152,39 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* 1. MODAL RIWAYAT MUTASI STOK (SCOPED BY ROLE)                 */}
         {/* ============================================================= */}
-        <Modal
-          visible={isMutasiModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsMutasiModalVisible(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View
-              style={[
-                styles.sheetModalContent,
-                { paddingBottom: Math.max(insets.bottom, 20) },
-              ]}
-            >
-              <View style={styles.sheetHandle} />
-
-              <View style={styles.sheetModalHeader}>
-                <View style={styles.sheetHeaderLeft}>
-                  <View style={[styles.sheetIconCircle, { backgroundColor: UI.colors.primaryLight }]}>
-                    <MaterialCommunityIcons name="swap-vertical" size={20} color={UI.colors.primary} />
-                  </View>
-                  <View>
-                    <Text style={styles.sheetModalTitle}>
-                      {isStaff ? 'Riwayat Transaksi Saya' : 'Riwayat Mutasi Stok'}
-                    </Text>
-                    <Text style={styles.sheetModalSubtitle}>
-                      {scopedTransaksiList.length} log pergerakan stok {isStaff ? '(milik Anda)' : ''}
-                    </Text>
-                  </View>
-                </View>
-                <TouchableOpacity
-                  style={styles.sheetCloseBtn}
-                  onPress={() => setIsMutasiModalVisible(false)}
-                >
-                  <Feather name="x" size={18} color={UI.colors.secondary} />
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.mutasiFilterRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.mutasiFilterPill,
-                    mutasiFilter === 'semua' && styles.mutasiFilterPillActive,
-                  ]}
-                  onPress={() => setMutasiFilter('semua')}
-                >
-                  <Text
-                    style={[
-                      styles.mutasiFilterText,
-                      mutasiFilter === 'semua' && styles.mutasiFilterTextActive,
-                    ]}
-                  >
-                    Semua ({scopedTransaksiList.length})
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.mutasiFilterPill,
-                    mutasiFilter === 'masuk' && styles.mutasiFilterPillActive,
-                  ]}
-                  onPress={() => setMutasiFilter('masuk')}
-                >
-                  <View
-                    style={[
-                      styles.filterDot,
-                      { backgroundColor: mutasiFilter === 'masuk' ? '#FFFFFF' : UI.colors.success },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.mutasiFilterText,
-                      mutasiFilter === 'masuk' && styles.mutasiFilterTextActive,
-                    ]}
-                  >
-                    Masuk ({countMutasiMasuk})
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.mutasiFilterPill,
-                    mutasiFilter === 'keluar' && styles.mutasiFilterPillActive,
-                  ]}
-                  onPress={() => setMutasiFilter('keluar')}
-                >
-                  <View
-                    style={[
-                      styles.filterDot,
-                      { backgroundColor: mutasiFilter === 'keluar' ? '#FFFFFF' : UI.colors.danger },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.mutasiFilterText,
-                      mutasiFilter === 'keluar' && styles.mutasiFilterTextActive,
-                    ]}
-                  >
-                    Keluar ({countMutasiKeluar})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                style={{ maxHeight: 380, marginVertical: 6 }}
-              >
-                {filteredMutasiList.length === 0 ? (
-                  <View style={styles.emptyMutasiBox}>
-                    <Feather name="inbox" size={32} color={UI.colors.muted} />
-                    <Text style={styles.emptyMutasiText}>
-                      Belum ada riwayat mutasi untuk filter ini.
-                    </Text>
-                  </View>
-                ) : (
-                  filteredMutasiList.map((trx: TransaksiStok, idx: number) => {
-                    const isMasuk = trx.jenis === 'masuk';
-                    const isLast = idx === filteredMutasiList.length - 1;
-                    return (
-                      <View
-                        key={trx.id}
-                        style={[styles.mutasiItemCard, isLast && { borderBottomWidth: 0 }]}
-                      >
-                        <View
-                          style={[
-                            styles.mutasiTypeBadge,
-                            { backgroundColor: isMasuk ? UI.colors.successBg : UI.colors.dangerBg },
-                          ]}
-                        >
-                          <Feather
-                            name={isMasuk ? 'arrow-down-left' : 'arrow-up-right'}
-                            size={17}
-                            color={isMasuk ? UI.colors.success : UI.colors.dangerDark}
-                          />
-                        </View>
-                        <View style={styles.mutasiItemInfo}>
-                          <View style={styles.mutasiItemHeaderRow}>
-                            <Text style={styles.mutasiItemName} numberOfLines={1}>
-                              {trx.nama_barang}
-                            </Text>
-                            <View
-                              style={[
-                                styles.activityQtyBadge,
-                                { backgroundColor: isMasuk ? UI.colors.successBg : UI.colors.dangerBg },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.mutasiItemQty,
-                                  { color: isMasuk ? UI.colors.success : UI.colors.dangerDark },
-                                ]}
-                              >
-                                {isMasuk ? `+${trx.jumlah}` : `-${trx.jumlah}`} {trx.satuan}
-                              </Text>
-                            </View>
-                          </View>
-                          <View style={styles.mutasiItemMetaRow}>
-                            <Text style={styles.mutasiItemDate}>{trx.tanggal}</Text>
-                            <Text style={styles.mutasiItemOperator}>
-                              {trx.operator} ({trx.role_operator})
-                            </Text>
-                          </View>
-                          <Text style={styles.mutasiItemSisa}>
-                            Sisa stok: <Text style={styles.boldDark}>{trx.sisa_stok} {trx.satuan}</Text>
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })
-                )}
-              </ScrollView>
-
-              {canMutateStock ? (
-                <View style={styles.sheetActionRow}>
-                  <SecondaryOutlineButton
-                    label="Stok Keluar"
-                    iconLeft={<Feather name="minus-circle" size={15} color={UI.colors.primary} />}
-                    onPress={() => {
-                      setIsMutasiModalVisible(false);
-                      openStokModal('keluar');
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                  <PrimaryGradientButton
-                    label="Stok Masuk"
-                    iconLeft={<Feather name="plus-circle" size={15} color="#FFFFFF" />}
-                    onPress={() => {
-                      setIsMutasiModalVisible(false);
-                      openStokModal('masuk');
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-              ) : (
-                <View style={styles.sheetActionRow}>
-                  <SecondaryOutlineButton
-                    label="Mode Monitoring (Tutup)"
-                    onPress={() => setIsMutasiModalVisible(false)}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-              )}
-            </View>
-          </View>
-        </Modal>
+        {isMutasiModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={handleCloseMutasiModal}
+          >
+            <MutasiHistoryModal
+              isStaff={isStaff}
+              canMutateStock={canMutateStock}
+              scopedTransaksiList={scopedTransaksiList}
+              bottomInset={insets.bottom}
+              onClose={handleCloseMutasiModal}
+              onOpenStokModal={openStokModal}
+            />
+          </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* 2. MODAL LAPORAN & VALUASI STOK (GUARDED RBAC)                */}
         {/* ============================================================= */}
-        <Modal
-          visible={isLaporanModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsLaporanModalVisible(false)}
-        >
+        {isLaporanModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsLaporanModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -2855,16 +2363,18 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* 3. MODAL MENU, PROFIL & GANTI PERAN (FILTERED BY RBAC)        */}
         {/* ============================================================= */}
-        <Modal
-          visible={isMenuModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsMenuModalVisible(false)}
-        >
+        {isMenuModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsMenuModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -3229,6 +2739,7 @@ export default function DashboardScreen() {
             </View>
           </View>
         </Modal>
+        )}
       </SafeAreaView>
     </SoftBlueBackdrop>
   );
