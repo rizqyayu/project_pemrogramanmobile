@@ -197,6 +197,7 @@ export default function LokasiScreen() {
 
   const [isLiveTracking, setIsLiveTracking] = useState<boolean>(false);
   const watchSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
+  const isMountedRef = useRef<boolean>(true);
 
   const [customAddressInput, setCustomAddressInput] = useState<string>('');
   const [isSearchingAddress, setIsSearchingAddress] = useState<boolean>(false);
@@ -338,6 +339,7 @@ export default function LokasiScreen() {
     setIsGeocodingLoading(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
+      if (!isMountedRef.current) return;
       if (status !== 'granted') {
         showAppAlert(
           'Izin Lokasi Diperlukan',
@@ -350,6 +352,7 @@ export default function LokasiScreen() {
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      if (!isMountedRef.current) return;
 
       const newLat = position.coords.latitude;
       const newLng = position.coords.longitude;
@@ -361,9 +364,13 @@ export default function LokasiScreen() {
         `Koordinat diperoleh dari sensor perangkat:\nLatitude: ${newLat.toFixed(6)}\nLongitude: ${newLng.toFixed(6)}`
       );
     } catch {
-      showAppAlert('Gagal Mengambil Lokasi', 'Pastikan layanan GPS perangkat Anda aktif.');
+      if (isMountedRef.current) {
+        showAppAlert('Gagal Mengambil Lokasi', 'Pastikan layanan GPS perangkat Anda aktif.');
+      }
     } finally {
-      setIsGeocodingLoading(false);
+      if (isMountedRef.current) {
+        setIsGeocodingLoading(false);
+      }
     }
   };
 
@@ -442,6 +449,7 @@ export default function LokasiScreen() {
 
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
+      if (!isMountedRef.current) return;
       if (status !== 'granted') {
         showAppAlert(
           'Izin Lokasi Diperlukan',
@@ -458,6 +466,7 @@ export default function LokasiScreen() {
           distanceInterval: 1,
         },
         (location) => {
+          if (!isMountedRef.current) return;
           applyCoords({
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
@@ -467,6 +476,15 @@ export default function LokasiScreen() {
         }
       );
 
+      // Cegah zombie GPS subscription bila user meninggalkan halaman saat watchPositionAsync masih menginisialisasi
+      if (!isMountedRef.current) {
+        sub.remove();
+        return;
+      }
+
+      if (watchSubscriptionRef.current) {
+        watchSubscriptionRef.current.remove();
+      }
       watchSubscriptionRef.current = sub;
       setIsLiveTracking(true);
       setIsRealGPSActive(true);
@@ -475,14 +493,20 @@ export default function LokasiScreen() {
         'Posisi Anda di peta dan jarak ke gudang terupdate otomatis (interval hemat baterai 2 detik / 1 meter).'
       );
     } catch {
-      showAppAlert('Gagal Memulai Tracking', 'Pastikan layanan GPS perangkat Anda aktif.');
+      if (isMountedRef.current) {
+        showAppAlert('Gagal Memulai Tracking', 'Pastikan layanan GPS perangkat Anda aktif.');
+      }
     } finally {
-      setIsGeocodingLoading(false);
+      if (isMountedRef.current) {
+        setIsGeocodingLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (watchSubscriptionRef.current) {
         watchSubscriptionRef.current.remove();
         watchSubscriptionRef.current = null;
@@ -507,6 +531,7 @@ export default function LokasiScreen() {
     setIsGeocodingLoading(true);
     try {
       const results = await Location.geocodeAsync(customAddressInput.trim());
+      if (!isMountedRef.current) return;
       if (results && results.length > 0) {
         const { latitude, longitude } = results[0];
         applyCoords({ latitude, longitude });
@@ -529,11 +554,15 @@ export default function LokasiScreen() {
         );
       }
     } catch {
-      setCurrentAddress(customAddressInput.trim());
-      showAppAlert('Alamat Disimpan', `Alamat "${customAddressInput.trim()}" telah diterapkan.`);
+      if (isMountedRef.current) {
+        setCurrentAddress(customAddressInput.trim());
+        showAppAlert('Alamat Disimpan', `Alamat "${customAddressInput.trim()}" telah diterapkan.`);
+      }
     } finally {
-      setIsSearchingAddress(false);
-      setIsGeocodingLoading(false);
+      if (isMountedRef.current) {
+        setIsSearchingAddress(false);
+        setIsGeocodingLoading(false);
+      }
     }
   };
 

@@ -96,6 +96,8 @@ export default function BarangScreen() {
   const [currentMode, setCurrentMode] = useState<MockCondition>(() => getActiveMockCondition());
   const [showTestBar, setShowTestBar] = useState<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rawApiItemsRef = useRef<Barang[]>([]);
 
   const permissions = useMemo(
@@ -114,7 +116,11 @@ export default function BarangScreen() {
 
   const loadData = useCallback(
     async (overrideMode?: MockCondition, skipInitialLoadingState = false) => {
-      if (isFetchingRef.current) return;
+      if (isFetchingRef.current) {
+        activeFetchControllerRef.current?.abort();
+      }
+      const controller = new AbortController();
+      activeFetchControllerRef.current = controller;
       isFetchingRef.current = true;
       if (!skipInitialLoadingState) {
         setIsLoading(true);
@@ -126,6 +132,7 @@ export default function BarangScreen() {
       try {
         if (isCloudMode && effectiveMode === '2xx') {
           const cloudRes = await fetchCloudBarang();
+          if (!isMountedRef.current || controller.signal.aborted) return;
           if (cloudRes.error) {
             setBarangList([]);
             setError({
@@ -141,7 +148,9 @@ export default function BarangScreen() {
           return;
         }
 
-        const result = await fetchBarangList();
+        const result = await fetchBarangList({ signal: controller.signal });
+        if (!isMountedRef.current || controller.signal.aborted || result.aborted) return;
+
         if (result.error) {
           rawApiItemsRef.current = [];
           setBarangList([]);
@@ -152,6 +161,7 @@ export default function BarangScreen() {
           setError(null);
         }
       } catch (err: any) {
+        if (!isMountedRef.current || controller.signal.aborted) return;
         rawApiItemsRef.current = [];
         setBarangList([]);
         setError({
@@ -160,26 +170,36 @@ export default function BarangScreen() {
           message: err?.message || 'Terjadi kesalahan saat memuat data dari server.',
         });
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
-        isFetchingRef.current = false;
+        if (activeFetchControllerRef.current === controller) {
+          activeFetchControllerRef.current = null;
+          isFetchingRef.current = false;
+        }
+        if (isMountedRef.current && !controller.signal.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [isCloudMode, currentMode]
   );
 
   useEffect(() => {
+    isMountedRef.current = true;
     if (!sessionLoaded) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData(undefined, true);
 
     const unsub = subscribeInventoryStore(() => {
-      if (!isCloudMode && rawApiItemsRef.current.length > 0) {
+      if (isMountedRef.current && !isCloudMode && rawApiItemsRef.current.length > 0) {
         setBarangList(applyCatalogOverrides(rawApiItemsRef.current));
       }
     });
 
     return () => {
+      isMountedRef.current = false;
+      activeFetchControllerRef.current?.abort();
+      activeFetchControllerRef.current = null;
+      isFetchingRef.current = false;
       unsub();
     };
   }, [sessionLoaded, isCloudMode, loadData]);
@@ -288,6 +308,7 @@ export default function BarangScreen() {
         setIsCrudModalVisible(false);
 
         const cloudRes = await updateCloudBarang(editingBarang.cloud_id, updates);
+        if (!isMountedRef.current) return;
         if (cloudRes.error || !cloudRes.data) {
           setBarangList(previousList); // Rollback on failure
           showAppAlert('Gagal Sinkronisasi Cloud', cloudRes.error || 'Perubahan dibatalkan.');
@@ -332,6 +353,7 @@ export default function BarangScreen() {
         harga_jual: optimisticItem.harga_jual,
         lokasi_rak: optimisticItem.lokasi_rak,
       });
+      if (!isMountedRef.current) return;
 
       if (cloudRes.error || !cloudRes.data) {
         setBarangList(previousList); // Rollback on failure
@@ -402,6 +424,7 @@ export default function BarangScreen() {
           setBarangList((prev) => prev.filter((b) => b.cloud_id !== item.cloud_id));
 
           const cloudRes = await deleteCloudBarang(item.cloud_id);
+          if (!isMountedRef.current) return;
           if (!cloudRes.ok) {
             setBarangList(previousList); // Rollback on failure
             showAppAlert('Gagal Menghapus di Cloud', cloudRes.error || 'Penghapusan dibatalkan.');

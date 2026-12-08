@@ -1,7 +1,7 @@
 
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   ActivityIndicator,
@@ -147,12 +147,26 @@ export default function DashboardScreen() {
     role: 'Staff Inventory',
   };
 
-  // Sinkronisasi reactive dengan shared store
+  const isMountedRef = useRef<boolean>(true);
+  const logoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dashboardReqIdRef = useRef<number>(0);
+
+  // Sinkronisasi reactive dengan shared store & cleanup timer saat unmount
   useEffect(() => {
+    isMountedRef.current = true;
     const unsubscribe = subscribeInventoryStore(() => {
-      setStoreSnapshot(getStoreSnapshot());
+      if (isMountedRef.current) {
+        setStoreSnapshot(getStoreSnapshot());
+      }
     });
-    return unsubscribe;
+    return () => {
+      isMountedRef.current = false;
+      unsubscribe();
+      if (logoutTimerRef.current) {
+        clearTimeout(logoutTimerRef.current);
+        logoutTimerRef.current = null;
+      }
+    };
   }, []);
 
   const {
@@ -507,15 +521,18 @@ export default function DashboardScreen() {
   };
 
   const loadDashboardData = useCallback(async () => {
+    const reqId = ++dashboardReqIdRef.current;
     setIsLoading(true);
     setDashboardError(null);
     try {
+      if (!isMountedRef.current) return;
       setStoreSnapshot(getStoreSnapshot());
       if (isCloudMode) {
         const [barangRes, trxRes] = await Promise.all([
           fetchCloudBarang(),
           fetchCloudTransaksi(),
         ]);
+        if (!isMountedRef.current || reqId !== dashboardReqIdRef.current) return;
         if (barangRes.error) {
           throw new Error(barangRes.error);
         }
@@ -525,13 +542,17 @@ export default function DashboardScreen() {
         setCloudBarangList(null);
         setCloudTransaksiList(null);
       }
+      if (!isMountedRef.current || reqId !== dashboardReqIdRef.current) return;
       setDashboardError(null);
     } catch (error: any) {
+      if (!isMountedRef.current || reqId !== dashboardReqIdRef.current) return;
       console.warn('Gagal memuat data dashboard:', error);
       setDashboardError(error?.message || 'Gagal memuat data ringkasan inventaris.');
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (isMountedRef.current && reqId === dashboardReqIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [isCloudMode]);
 
@@ -2653,7 +2674,15 @@ export default function DashboardScreen() {
                         if (Platform.OS === 'web') {
                           handleLogout();
                         } else {
-                          setTimeout(() => handleLogout(), 150);
+                          if (logoutTimerRef.current) {
+                            clearTimeout(logoutTimerRef.current);
+                          }
+                          logoutTimerRef.current = setTimeout(() => {
+                            logoutTimerRef.current = null;
+                            if (isMountedRef.current) {
+                              handleLogout();
+                            }
+                          }, 150);
                         }
                       }}
                     >

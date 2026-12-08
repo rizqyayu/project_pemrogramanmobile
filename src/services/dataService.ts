@@ -224,55 +224,93 @@ export function getActiveMockCondition(): MockCondition {
  * =========================================================================
  */
 
+export interface FetchBarangOptions {
+  signal?: AbortSignal;
+}
+
+function createAbortError() {
+  const err: any = new Error('Permintaan dibatalkan saat komponen ditutup.');
+  err.name = 'AbortError';
+  err.kind = 'ABORTED';
+  return err;
+}
+
 /**
  * Custom Promise: Mengambil data barang dari Public API secara Asynchronous
  * Memperagakan fungsi resolve() saat sukses (2xx) dan reject() saat gagal (4xx, 5xx, Network)
+ * Mendukung AbortSignal untuk membatalkan timer / fetch saat komponen unmount (Task 3 Cleanup).
  */
-export function fetchBarangWithPromise(condition?: MockCondition): Promise<Barang[]> {
+export function fetchBarangWithPromise(
+  condition?: MockCondition,
+  options?: FetchBarangOptions
+): Promise<Barang[]> {
   return new Promise<Barang[]>((resolve, reject) => {
     const cond = condition || activeMockCondition;
+    const externalSignal = options?.signal;
+
+    if (externalSignal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+
+    const scheduleMockRejection = (errorPayload: Record<string, unknown>) => {
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      const onAbort = () => {
+        if (timerId) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        reject(createAbortError());
+      };
+
+      externalSignal?.addEventListener('abort', onAbort, { once: true });
+
+      timerId = setTimeout(() => {
+        timerId = null;
+        externalSignal?.removeEventListener('abort', onAbort);
+        reject(errorPayload);
+      }, 500);
+    };
 
     if (cond === '4xx') {
-      setTimeout(() => {
-        // [Rubrik Demo]: Memperagakan fungsi reject() saat Client Error (4xx / 404)
-        reject({
-          kind: '4xx',
-          statusCode: 404,
-          title: 'Data Tidak Ditemukan (404)',
-          message: 'Endpoint API Publik tidak ditemukan atau permintaan salah.',
-        });
-      }, 500);
+      scheduleMockRejection({
+        kind: '4xx',
+        statusCode: 404,
+        title: 'Data Tidak Ditemukan (404)',
+        message: 'Endpoint API Publik tidak ditemukan atau permintaan salah.',
+      });
       return;
     }
 
     if (cond === '5xx') {
-      setTimeout(() => {
-        // [Rubrik Demo]: Memperagakan fungsi reject() saat Server Error (5xx / 500)
-        reject({
-          kind: '5xx',
-          statusCode: 500,
-          title: 'Terjadi Kesalahan pada Server (500)',
-          message: 'Server API Publik sedang mengalami gangguan internal. Silakan coba beberapa saat lagi.',
-        });
-      }, 500);
+      scheduleMockRejection({
+        kind: '5xx',
+        statusCode: 500,
+        title: 'Terjadi Kesalahan pada Server (500)',
+        message: 'Server API Publik sedang mengalami gangguan internal. Silakan coba beberapa saat lagi.',
+      });
       return;
     }
 
     if (cond === 'network') {
-      setTimeout(() => {
-        // [Rubrik Demo]: Memperagakan fungsi reject() saat Network Error
-        reject({
-          kind: 'NETWORK_ERROR',
-          title: 'Koneksi Jaringan Gagal',
-          message: 'Koneksi ke API Publik terputus atau tidak ada akses internet pada perangkat.',
-        });
-      }, 500);
+      scheduleMockRejection({
+        kind: 'NETWORK_ERROR',
+        title: 'Koneksi Jaringan Gagal',
+        message: 'Koneksi ke API Publik terputus atau tidak ada akses internet pada perangkat.',
+      });
       return;
     }
 
     // [Rubrik Demo]: Memanggil API Publik Nyata (Live HTTPS)
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const cleanupFetchResources = () => {
+      clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    };
 
     fetch(PUBLIC_API_URL, {
       method: 'GET',
@@ -282,13 +320,17 @@ export function fetchBarangWithPromise(condition?: MockCondition): Promise<Baran
       signal: controller.signal,
     })
       .then((res) => {
-        clearTimeout(timeoutId);
+        cleanupFetchResources();
         if (!res.ok) {
           throw new Error(`HTTP Error ${res.status}`);
         }
         return res.json();
       })
       .then((json: any) => {
+        if (externalSignal?.aborted) {
+          reject(createAbortError());
+          return;
+        }
         const rawList = Array.isArray(json)
           ? json
           : Array.isArray(json.products)
@@ -302,7 +344,11 @@ export function fetchBarangWithPromise(condition?: MockCondition): Promise<Baran
         resolve(list);
       })
       .catch(() => {
-        clearTimeout(timeoutId);
+        cleanupFetchResources();
+        if (externalSignal?.aborted) {
+          reject(createAbortError());
+          return;
+        }
         // Fallback cadangan otomatis jika perangkat sedang offline tanpa internet
         const fallbackList = mapJsonToBarangList(rawInventoryData.barang);
         resolve(fallbackList);
@@ -335,12 +381,22 @@ export function findBarangByCodePromise(kode: string): Promise<Barang> {
  * Function: Mengambil Data Barang dengan Penanganan Lengkap (2xx, 4xx, 5xx, Network Error)
  * Memperagakan konsumsi Promise menggunakan rantai .then() dan .catch()
  */
-export function fetchBarangList(): Promise<FetchBarangResult> {
+export function fetchBarangList(options?: FetchBarangOptions): Promise<FetchBarangResult> {
+  const externalSignal = options?.signal;
+
+  if (externalSignal?.aborted) {
+    return Promise.resolve({
+      data: [],
+      error: null,
+      aborted: true,
+    });
+  }
+
   // -------------------------------------------------------------------------
   // SKENARIO UJI MOCK (2xx, 4xx, 5xx, Network) menggunakan .then() dan .catch()
   // -------------------------------------------------------------------------
   if (activeMockCondition !== 'none') {
-    return fetchBarangWithPromise()
+    return fetchBarangWithPromise(undefined, options)
       .then((data: Barang[]) => {
         // [Rubrik Demo]: Blok .then() menerima data hasil resolve()
         return {
@@ -349,6 +405,13 @@ export function fetchBarangList(): Promise<FetchBarangResult> {
         };
       })
       .catch((err: any) => {
+        if (err?.kind === 'ABORTED' || err?.name === 'AbortError' || externalSignal?.aborted) {
+          return {
+            data: [],
+            error: null,
+            aborted: true,
+          };
+        }
         // [Rubrik Demo]: Blok .catch() menangkap error hasil reject()
         const appError: AppApiError = {
           kind: err.kind || 'NETWORK_ERROR',
@@ -368,6 +431,13 @@ export function fetchBarangList(): Promise<FetchBarangResult> {
   // -------------------------------------------------------------------------
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 6000);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const cleanupDirectFetch = () => {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  };
 
   return fetch(PUBLIC_API_URL, {
     method: 'GET',
@@ -377,7 +447,7 @@ export function fetchBarangList(): Promise<FetchBarangResult> {
     signal: controller.signal,
   })
     .then((response) => {
-      clearTimeout(timeoutId);
+      cleanupDirectFetch();
 
       // KONDISI 1: 4xx (Kesalahan dari sisi client: 400, 401, 403, 404)
       if (response.status >= 400 && response.status < 500) {
@@ -411,6 +481,13 @@ export function fetchBarangList(): Promise<FetchBarangResult> {
       return response.json();
     })
     .then((result: any) => {
+      if (externalSignal?.aborted) {
+        return {
+          data: [],
+          error: null,
+          aborted: true,
+        };
+      }
       const rawList = Array.isArray(result)
         ? result
         : Array.isArray(result.products)
@@ -427,7 +504,14 @@ export function fetchBarangList(): Promise<FetchBarangResult> {
       });
     })
     .catch((err: any) => {
-      clearTimeout(timeoutId);
+      cleanupDirectFetch();
+      if (externalSignal?.aborted) {
+        return {
+          data: [],
+          error: null,
+          aborted: true,
+        };
+      }
       const isTimeout = err?.name === 'AbortError';
       const appError: AppApiError = {
         kind: err?.kind || 'NETWORK_ERROR',

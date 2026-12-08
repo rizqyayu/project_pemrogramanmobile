@@ -374,9 +374,19 @@ export function PerformanceProvider({ children }: { children: React.ReactNode })
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
-      if (lagTimerId) clearTimeout(lagTimerId);
+      if (lagTimerId) {
+        clearTimeout(lagTimerId);
+        lagTimerId = null;
+      }
     };
   }, [finalizeRecording, hardware, shouldMonitor]);
+
+  // Bebaskan buffer sampel perekaman jika provider unmount
+  useEffect(() => {
+    return () => {
+      recordingBufferRef.current = null;
+    };
+  }, []);
 
   const startRecording = useCallback(
     (params: { phase: PerformancePhase; scenario: string; durationSec?: number }) => {

@@ -1,6 +1,6 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   ActivityIndicator,
@@ -89,8 +89,12 @@ export default function TransaksiScreen() {
 
   const { canMasuk, canKeluar, canViewAll, canViewOwn } = permissions;
 
+  const isMountedRef = useRef(true);
+  const transaksiReqIdRef = useRef(0);
+
   // Load data
   const loadData = useCallback(async () => {
+    const reqId = ++transaksiReqIdRef.current;
     setIsLoading(true);
     try {
       if (isCloudMode) {
@@ -98,34 +102,50 @@ export default function TransaksiScreen() {
           fetchCloudBarang(),
           fetchCloudTransaksi(),
         ]);
+        if (!isMountedRef.current || reqId !== transaksiReqIdRef.current) return;
         if (!barangRes.error) setBarangList(barangRes.data);
         if (!transaksiRes.error) setTransaksiList(transaksiRes.data);
       } else {
+        if (!isMountedRef.current || reqId !== transaksiReqIdRef.current) return;
         const snap = getStoreSnapshot();
         setBarangList(snap.barangList);
         setTransaksiList(snap.transaksiList);
       }
     } catch (e: any) {
+      if (!isMountedRef.current || reqId !== transaksiReqIdRef.current) return;
       showAppAlert('Gagal Memuat', e?.message || 'Terjadi kesalahan saat memuat data.');
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (isMountedRef.current && reqId === transaksiReqIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [isCloudMode]);
 
   useEffect(() => {
-    if (!sessionLoaded) return;
+    isMountedRef.current = true;
+    if (!sessionLoaded) {
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
 
+    let unsub: (() => void) | undefined;
     if (!isCloudMode) {
-      const unsub = subscribeInventoryStore(() => {
+      unsub = subscribeInventoryStore(() => {
+        if (!isMountedRef.current) return;
         const snap = getStoreSnapshot();
         setBarangList(snap.barangList);
         setTransaksiList(snap.transaksiList);
       });
-      return unsub;
     }
+
+    return () => {
+      isMountedRef.current = false;
+      unsub?.();
+    };
   }, [sessionLoaded, isCloudMode, loadData]);
 
   const onRefresh = useCallback(async () => {

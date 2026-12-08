@@ -152,6 +152,7 @@ export interface AppApiError {
 export interface FetchBarangResult {
   data: Barang[];
   error?: AppApiError | null;
+  aborted?: boolean;
 }
 
 export type AppThemeMode = 'light' | 'dark';
