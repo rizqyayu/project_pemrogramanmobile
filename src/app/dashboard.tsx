@@ -590,7 +590,12 @@ export default function DashboardScreen() {
             title="Sesi Autentikasi Diperlukan"
             message="Anda belum masuk atau sesi token telah berakhir. Silakan login menggunakan akun EduStock Anda."
             actionLabel="Masuk ke Halaman Login"
-            onAction={() => router.replace('/')}
+            onAction={async () => {
+              if (session) {
+                await signOut();
+              }
+              router.replace('/');
+            }}
           />
         </SafeAreaView>
       </SoftBlueBackdrop>

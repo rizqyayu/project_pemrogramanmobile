@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -6,6 +6,7 @@ import { OfflineBanner } from '../components/OfflineBanner';
 import { AppStateProvider, useAppState } from '../contexts/AppStateContext';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { UI } from '../constants/uiTokens';
+import { authorizeAction } from '../services/rbacService';
 
 /**
  * =========================================================================
@@ -18,24 +19,37 @@ import { UI } from '../constants/uiTokens';
  * =========================================================================
  */
 function RootNavigatorWithGuard() {
-  const { session, isLoading } = useAuth();
+  const { session, isLoading, signOut } = useAuth();
   const { isHydrated, preferences } = useAppState();
   const segments = useSegments();
+  const isClearingInvalidRef = useRef(false);
+
+  const sessionValid = session ? authorizeAction(session, 'dashboard:view').allowed : false;
 
   useEffect(() => {
     if (isLoading || !isHydrated) return;
+
+    if (session && !sessionValid) {
+      if (!isClearingInvalidRef.current) {
+        isClearingInvalidRef.current = true;
+        signOut().finally(() => {
+          isClearingInvalidRef.current = false;
+        });
+      }
+      return;
+    }
 
     const firstSegment = segments[0] as string | undefined;
     const isOnLoginScreen = !firstSegment || firstSegment === 'index';
 
     if (!session && !isOnLoginScreen) {
       router.replace('/');
-    } else if (session && isOnLoginScreen) {
+    } else if (session && sessionValid && isOnLoginScreen) {
       router.replace('/dashboard');
     }
-  }, [session, isLoading, isHydrated, segments]);
+  }, [session, sessionValid, isLoading, isHydrated, segments, signOut]);
 
-  if (isLoading || !isHydrated) {
+  if (isLoading || !isHydrated || (session && !sessionValid)) {
     return (
       <View style={styles.guardLoadingContainer}>
         <ActivityIndicator size="large" color={UI.colors.primary} />
