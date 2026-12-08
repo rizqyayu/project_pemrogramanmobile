@@ -185,3 +185,54 @@ export interface AppLifecycleState {
   lastSavedAt: string | null;
   logs: LifecycleLogEntry[];
 }
+
+export type PerformancePhase = 'baseline' | 'optimized';
+
+export type MemorySourceKind = 'js_performance_memory' | 'hermes_runtime' | 'unavailable';
+
+export interface RuntimeMemorySnapshot {
+  source: MemorySourceKind;
+  usedMb: number | null;
+  totalMb: number | null;
+  limitMb: number | null;
+  note: string;
+}
+
+export interface PerformanceLiveMetrics {
+  fps: number;
+  frameTimeMs: number;
+  maxFrameTimeMs: number;
+  jankFrames: number;
+  totalFrames: number;
+  jsEventLoopLagMs: number;
+  lastRenderDurationMs: number | null;
+  maxRenderDurationMs: number;
+  renderCount: number;
+  memory: RuntimeMemorySnapshot;
+  deviceModel: string;
+  osLabel: string;
+  deviceTotalRamGb: number | null;
+  isMonitorRunning: boolean;
+}
+
+export interface PerformanceBenchmarkRecord {
+  id: string;
+  label: string;
+  phase: PerformancePhase;
+  scenario: string;
+  recordedAt: string;
+  durationSec: number;
+  avgFps: number;
+  minFps: number;
+  maxFps: number;
+  avgFrameTimeMs: number;
+  maxFrameTimeMs: number;
+  totalJankFrames: number;
+  avgJsLagMs: number;
+  maxJsLagMs: number;
+  maxRenderMs: number;
+  usedMemoryMb: number | null;
+  memorySource: MemorySourceKind;
+  platform: string;
+  deviceInfo: string;
+}

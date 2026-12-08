@@ -418,6 +418,33 @@ export default function SettingsScreen() {
               style={{ marginTop: 4 }}
             />
           </View>
+
+          {/* Kartu 4: Monitor Performa Aplikasi */}
+          <TouchableOpacity
+            style={[
+              styles.card,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+            activeOpacity={0.82}
+            onPress={() => router.push('/performance' as any)}
+          >
+            <View style={styles.cardHeaderRow}>
+              <View style={styles.cardHeaderLeft}>
+                <View style={[styles.iconBadge, { backgroundColor: palette.primarySoftBg }]}>
+                  <Feather name="zap" size={16} color={UI.colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.cardTitle, { color: palette.text }]}>
+                    Monitor Performa (FPS, CPU, RAM)
+                  </Text>
+                  <Text style={[styles.cardSub, { color: palette.secondary }]}>
+                    Ukur FPS real-time, rekam baseline, & panduan profiling
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={18} color={UI.colors.primary} />
+            </View>
+          </TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
     </SoftBlueBackdrop>

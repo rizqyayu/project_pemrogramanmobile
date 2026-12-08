@@ -2954,6 +2954,20 @@ export default function DashboardScreen() {
                         style={styles.menuListRow}
                         onPress={() => {
                           setIsMenuModalVisible(false);
+                          router.push('/performance' as any);
+                        }}
+                      >
+                        <View style={styles.menuListIcon}>
+                          <Feather name="zap" size={17} color={UI.colors.primary} />
+                        </View>
+                        <Text style={styles.menuListText}>Monitor Performa (FPS, CPU, RAM)</Text>
+                        <Feather name="chevron-right" size={17} color={UI.colors.muted} />
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={styles.menuListRow}
+                        onPress={() => {
+                          setIsMenuModalVisible(false);
                           router.push('/barang');
                         }}
                       >

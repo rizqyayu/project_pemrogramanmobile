@@ -1,10 +1,12 @@
-import React, { useEffect, useRef } from 'react';
+import React, { Profiler, useEffect, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { OfflineBanner } from '../components/OfflineBanner';
+import { PerformanceOverlay } from '../components/PerformanceOverlay';
 import { AppStateProvider, useAppState } from '../contexts/AppStateContext';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
+import { PerformanceProvider, usePerformance } from '../contexts/PerformanceContext';
 import { UI } from '../constants/uiTokens';
 import { authorizeAction } from '../services/rbacService';
 
@@ -21,6 +23,7 @@ import { authorizeAction } from '../services/rbacService';
 function RootNavigatorWithGuard() {
   const { session, isLoading, signOut } = useAuth();
   const { isHydrated, preferences } = useAppState();
+  const { recordProfilerRender } = usePerformance();
   const segments = useSegments();
   const isClearingInvalidRef = useRef(false);
 
@@ -63,8 +66,11 @@ function RootNavigatorWithGuard() {
       <StatusBar style={preferences.theme === 'dark' ? 'light' : 'dark'} />
       {/* Indikator Global Offline Handling di seluruh aplikasi */}
       <OfflineBanner />
+      {/* Overlay FPS Mini opsional (aktif hanya saat dinyalakan di Monitor Performa) */}
+      <PerformanceOverlay />
 
-      {/* Stack Navigator membungkus semua halaman aplikasi */}
+      {/* Stack Navigator membungkus semua halaman aplikasi dengan React Profiler */}
+      <Profiler id="EduStockNavigation" onRender={recordProfilerRender}>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -137,7 +143,16 @@ function RootNavigatorWithGuard() {
             title: 'Pengaturan & Lifecycle',
           }}
         />
+
+        {/* Rute 9: Halaman Monitor Performa (src/app/performance.tsx) */}
+        <Stack.Screen
+          name="performance"
+          options={{
+            title: 'Monitor Performa',
+          }}
+        />
       </Stack>
+      </Profiler>
     </>
   );
 }
@@ -146,7 +161,9 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <AppStateProvider>
-        <RootNavigatorWithGuard />
+        <PerformanceProvider>
+          <RootNavigatorWithGuard />
+        </PerformanceProvider>
       </AppStateProvider>
     </AuthProvider>
   );
