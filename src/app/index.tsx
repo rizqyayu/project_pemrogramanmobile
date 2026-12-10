@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -49,6 +49,14 @@ export default function LoginScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [focusedField, setFocusedField] = useState<'name' | 'email' | 'password' | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const toggleAuthMode = () => {
     if (isLoading) return;
@@ -93,6 +101,7 @@ export default function LoginScreen() {
           name: cleanName,
           role: roleInput,
         });
+        if (!isMountedRef.current) return;
 
         if (!result.success) {
           setErrorMessage(result.message || 'Pendaftaran gagal.');
@@ -117,6 +126,7 @@ export default function LoginScreen() {
 
       if (cleanEmail.includes('@')) {
         const result = await signIn(cleanEmail, passwordInput);
+        if (!isMountedRef.current) return;
         if (result.success && result.session) {
           router.replace('/dashboard');
         } else {
@@ -125,6 +135,7 @@ export default function LoginScreen() {
       } else {
         // Fallback kompatibilitas akun lokal Modul 1-3 (admin/staff/manager)
         const result = await signInLegacy(cleanEmail, passwordInput);
+        if (!isMountedRef.current) return;
         if (result.success && result.session) {
           router.replace('/dashboard');
         } else {
@@ -136,9 +147,13 @@ export default function LoginScreen() {
         }
       }
     } catch (error: any) {
-      setErrorMessage(error?.message || 'Terjadi kesalahan pada sistem autentikasi.');
+      if (isMountedRef.current) {
+        setErrorMessage(error?.message || 'Terjadi kesalahan pada sistem autentikasi.');
+      }
     } finally {
-      setIsLoading(false);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 

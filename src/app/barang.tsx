@@ -1,5 +1,6 @@
 
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Modal,
   Platform,
   RefreshControl,
@@ -21,6 +21,12 @@ import {
 } from 'react-native';
 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  BarangCardItem,
+  CategoryPillItem,
+  formatRupiah,
+} from '../components/BarangListItems';
 
 import {
   PrimaryGradientButton,
@@ -44,6 +50,7 @@ import {
   subscribeInventoryStore,
   updateMasterBarang,
 } from '../services/inventoryStore';
+import { checkAndNotifyLowStock } from '../services/lowStockNotificationService';
 import {
   createCloudBarang,
   deleteCloudBarang,
@@ -90,76 +97,110 @@ export default function BarangScreen() {
   const [currentMode, setCurrentMode] = useState<MockCondition>(() => getActiveMockCondition());
   const [showTestBar, setShowTestBar] = useState<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rawApiItemsRef = useRef<Barang[]>([]);
 
-  const canCreate = hasPermission(session, 'catalog:create');
-  const canEdit = hasPermission(session, 'catalog:edit');
-  const canDelete = hasPermission(session, 'catalog:delete');
-  const canViewFinance = hasPermission(session, 'catalog:view_finance');
-  const canScan = hasPermission(session, 'barcode:scan');
+  const permissions = useMemo(
+    () => ({
+      canViewCatalog: Boolean(session && authorizeAction(session, 'catalog:view').allowed),
+      canCreate: hasPermission(session, 'catalog:create'),
+      canEdit: hasPermission(session, 'catalog:edit'),
+      canDelete: hasPermission(session, 'catalog:delete'),
+      canViewFinance: hasPermission(session, 'catalog:view_finance'),
+      canScan: hasPermission(session, 'barcode:scan'),
+    }),
+    [session]
+  );
 
-  const loadData = useCallback(async (overrideMode?: MockCondition) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-    setIsLoading(true);
-    setError(null);
+  const { canViewCatalog, canCreate, canEdit, canDelete, canViewFinance, canScan } = permissions;
 
-    const effectiveMode = overrideMode ?? currentMode;
+  const loadData = useCallback(
+    async (overrideMode?: MockCondition, skipInitialLoadingState = false) => {
+      if (isFetchingRef.current) {
+        activeFetchControllerRef.current?.abort();
+      }
+      const controller = new AbortController();
+      activeFetchControllerRef.current = controller;
+      isFetchingRef.current = true;
+      if (!skipInitialLoadingState) {
+        setIsLoading(true);
+      }
+      setError(null);
 
-    try {
-      if (isCloudMode && effectiveMode === '2xx') {
-        const cloudRes = await fetchCloudBarang();
-        if (cloudRes.error) {
+      const effectiveMode = overrideMode ?? currentMode;
+
+      try {
+        if (isCloudMode && effectiveMode === '2xx') {
+          const cloudRes = await fetchCloudBarang();
+          if (!isMountedRef.current || controller.signal.aborted) return;
+          if (cloudRes.error) {
+            setBarangList([]);
+            setError({
+              kind: '5xx',
+              title: 'Gagal Memuat Data Cloud Supabase',
+              message: cloudRes.error,
+            });
+          } else {
+            rawApiItemsRef.current = cloudRes.data;
+            setBarangList(cloudRes.data);
+            setError(null);
+          }
+          return;
+        }
+
+        const result = await fetchBarangList({ signal: controller.signal });
+        if (!isMountedRef.current || controller.signal.aborted || result.aborted) return;
+
+        if (result.error) {
+          rawApiItemsRef.current = [];
           setBarangList([]);
-          setError({
-            kind: '5xx',
-            title: 'Gagal Memuat Data Cloud Supabase',
-            message: cloudRes.error,
-          });
+          setError(result.error);
         } else {
-          rawApiItemsRef.current = cloudRes.data;
-          setBarangList(cloudRes.data);
+          rawApiItemsRef.current = result.data;
+          setBarangList(applyCatalogOverrides(result.data));
           setError(null);
         }
-        return;
-      }
-
-      const result = await fetchBarangList();
-      if (result.error) {
+      } catch (err: any) {
+        if (!isMountedRef.current || controller.signal.aborted) return;
         rawApiItemsRef.current = [];
         setBarangList([]);
-        setError(result.error);
-      } else {
-        rawApiItemsRef.current = result.data;
-        setBarangList(applyCatalogOverrides(result.data));
-        setError(null);
+        setError({
+          kind: 'NETWORK_ERROR',
+          title: 'Koneksi Jaringan Gagal',
+          message: err?.message || 'Terjadi kesalahan saat memuat data dari server.',
+        });
+      } finally {
+        if (activeFetchControllerRef.current === controller) {
+          activeFetchControllerRef.current = null;
+          isFetchingRef.current = false;
+        }
+        if (isMountedRef.current && !controller.signal.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
-    } catch (err: any) {
-      rawApiItemsRef.current = [];
-      setBarangList([]);
-      setError({
-        kind: 'NETWORK_ERROR',
-        title: 'Koneksi Jaringan Gagal',
-        message: err?.message || 'Terjadi kesalahan saat memuat data dari server.',
-      });
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-      isFetchingRef.current = false;
-    }
-  }, [isCloudMode, currentMode]);
+    },
+    [isCloudMode, currentMode]
+  );
 
   useEffect(() => {
+    isMountedRef.current = true;
     if (!sessionLoaded) return;
-    loadData();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData(undefined, true);
 
     const unsub = subscribeInventoryStore(() => {
-      if (!isCloudMode && rawApiItemsRef.current.length > 0) {
+      if (isMountedRef.current && !isCloudMode && rawApiItemsRef.current.length > 0) {
         setBarangList(applyCatalogOverrides(rawApiItemsRef.current));
       }
     });
 
     return () => {
+      isMountedRef.current = false;
+      activeFetchControllerRef.current?.abort();
+      activeFetchControllerRef.current = null;
+      isFetchingRef.current = false;
       unsub();
     };
   }, [sessionLoaded, isCloudMode, loadData]);
@@ -185,10 +226,10 @@ export default function BarangScreen() {
     return result;
   }, [searchQuery, selectedCategory, barangList]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await loadData();
-  };
+  }, [loadData]);
 
   const handleChangeMode = async (mode: MockCondition) => {
     setCurrentMode(mode);
@@ -268,6 +309,7 @@ export default function BarangScreen() {
         setIsCrudModalVisible(false);
 
         const cloudRes = await updateCloudBarang(editingBarang.cloud_id, updates);
+        if (!isMountedRef.current) return;
         if (cloudRes.error || !cloudRes.data) {
           setBarangList(previousList); // Rollback on failure
           showAppAlert('Gagal Sinkronisasi Cloud', cloudRes.error || 'Perubahan dibatalkan.');
@@ -312,6 +354,7 @@ export default function BarangScreen() {
         harga_jual: optimisticItem.harga_jual,
         lokasi_rak: optimisticItem.lokasi_rak,
       });
+      if (!isMountedRef.current) return;
 
       if (cloudRes.error || !cloudRes.data) {
         setBarangList(previousList); // Rollback on failure
@@ -327,10 +370,11 @@ export default function BarangScreen() {
     }
 
     if (editingBarang) {
+      const nextStokMin = parseInt(formStokMin, 10) || 5;
       const res = updateMasterBarang(session, editingBarang.id, {
         nama_barang: formNama,
         kategori: formKategori,
-        stok_minimum: parseInt(formStokMin, 10) || 5,
+        stok_minimum: nextStokMin,
         lokasi_rak: formLokasiRak,
         harga_beli: parseFloat(formHargaBeli) || 0,
         harga_jual: parseFloat(formHargaJual) || 0,
@@ -338,6 +382,14 @@ export default function BarangScreen() {
       if (!res.ok) {
         showAppAlert(`Ditolak (${res.statusCode})`, res.message);
         return;
+      }
+      if (!res.data) {
+        // Item berasal dari Public API overlay; tetap periksa notifikasi stok menipis
+        void checkAndNotifyLowStock({
+          ...editingBarang,
+          nama_barang: formNama.trim() || editingBarang.nama_barang,
+          stok_minimum: nextStokMin,
+        });
       }
       setIsCrudModalVisible(false);
       setBarangList(applyCatalogOverrides(rawApiItemsRef.current));
@@ -382,6 +434,8 @@ export default function BarangScreen() {
           setBarangList((prev) => prev.filter((b) => b.cloud_id !== item.cloud_id));
 
           const cloudRes = await deleteCloudBarang(item.cloud_id);
+          if (!isMountedRef.current) return;
+
           if (!cloudRes.ok) {
             setBarangList(previousList); // Rollback on failure
             showAppAlert('Gagal Menghapus di Cloud', cloudRes.error || 'Penghapusan dibatalkan.');
@@ -404,98 +458,53 @@ export default function BarangScreen() {
     );
   };
 
-  const availableCategories = ['Semua', ...Array.from(new Set(barangList.map((b) => b.kategori)))];
-  const countAman = filteredList.filter((b) => b.status_stok === 'Aman').length;
-  const countMenipis = filteredList.filter((b) => b.status_stok === 'Menipis').length;
-  const countHabis = filteredList.filter((b) => b.status_stok === 'Habis').length;
+  const availableCategories = useMemo(
+    () => ['Semua', ...Array.from(new Set(barangList.map((b) => b.kategori)))],
+    [barangList]
+  );
 
-  const formatRupiah = (num: number) => {
-    return 'Rp ' + Number(num).toLocaleString('id-ID');
-  };
+  const { countAman, countMenipis, countHabis } = useMemo(() => {
+    let aman = 0;
+    let menipis = 0;
+    let habis = 0;
+    for (const item of filteredList) {
+      if (item.status_stok === 'Aman') aman += 1;
+      else if (item.status_stok === 'Menipis') menipis += 1;
+      else if (item.status_stok === 'Habis') habis += 1;
+    }
+    return { countAman: aman, countMenipis: menipis, countHabis: habis };
+  }, [filteredList]);
 
-  const renderItem = ({ item }: { item: Barang }) => {
-    const isHabis = item.status_stok === 'Habis';
-    const isMenipis = item.status_stok === 'Menipis';
+  const handleSelectBarang = useCallback((item: Barang) => {
+    setSelectedDetailBarang(item);
+  }, []);
 
-    const badgeText = isHabis
-      ? UI.colors.dangerDark
-      : isMenipis
-      ? UI.colors.warningDark
-      : UI.colors.success;
-    const dotColor = isHabis
-      ? UI.colors.danger
-      : isMenipis
-      ? UI.colors.warning
-      : UI.colors.success;
+  const handleSelectCategory = useCallback((category: string) => {
+    setSelectedCategory(category);
+  }, []);
 
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.82}
-        onPress={() => setSelectedDetailBarang(item)}
-      >
-        <View style={styles.cardMainRow}>
-          <View style={styles.productImageWrapper}>
-            {item.gambar ? (
-              <Image
-                source={{ uri: item.gambar }}
-                style={styles.productImage}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={styles.productImagePlaceholder}>
-                <Feather name="box" size={22} color={UI.colors.muted} />
-              </View>
-            )}
-          </View>
+  const itemKeyExtractor = useCallback((item: Barang) => String(item.id), []);
+  const categoryKeyExtractor = useCallback((item: string) => item, []);
 
-          <View style={styles.cardContentRight}>
-            <View style={styles.cardTopMetaRow}>
-              <View style={styles.codePill}>
-                <Text style={styles.codePillText}>{item.kode_barang}</Text>
-              </View>
-              <View style={styles.katPill}>
-                <Text style={styles.katPillText} numberOfLines={1}>
-                  {item.kategori}
-                </Text>
-              </View>
-            </View>
+  const renderCategoryItem = useCallback(
+    ({ item }: { item: string }) => (
+      <CategoryPillItem
+        category={item}
+        isSelected={selectedCategory === item}
+        onSelect={handleSelectCategory}
+      />
+    ),
+    [selectedCategory, handleSelectCategory]
+  );
 
-            <Text style={styles.cardTitle} numberOfLines={2}>
-              {item.nama_barang}
-            </Text>
+  const renderItem = useCallback(
+    ({ item }: { item: Barang }) => (
+      <BarangCardItem item={item} onPress={handleSelectBarang} />
+    ),
+    [handleSelectBarang]
+  );
 
-            <View style={styles.statusInlineRow}>
-              <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
-              <Text style={[styles.statusText, { color: badgeText }]}>
-                {item.status_stok}
-              </Text>
-              <Text style={styles.metaDotSep}>•</Text>
-              <Feather name="map-pin" size={11} color={UI.colors.secondary} />
-              <Text style={styles.metaLocationText} numberOfLines={1}>
-                {item.lokasi_rak}
-              </Text>
-            </View>
-
-            <View style={styles.cardFooterRow}>
-              <Text
-                style={[
-                  styles.stokValue,
-                  isHabis && styles.stokRed,
-                  isMenipis && styles.stokOrange,
-                ]}
-              >
-                Stok: {item.stok} {item.satuan}
-              </Text>
-              <Text style={styles.priceValue}>{formatRupiah(item.harga_jual)}</Text>
-            </View>
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
-  if (sessionLoaded && (!session || !authorizeAction(session, 'catalog:view').allowed)) {
+  if (sessionLoaded && !canViewCatalog) {
     return (
       <SoftBlueBackdrop>
         <SafeAreaView style={styles.safeArea}>
@@ -734,27 +743,9 @@ export default function BarangScreen() {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 data={availableCategories}
-                keyExtractor={(item) => item}
+                keyExtractor={categoryKeyExtractor}
                 contentContainerStyle={styles.categoryList}
-                renderItem={({ item }) => {
-                  const isSelected = selectedCategory === item;
-                  return (
-                    <TouchableOpacity
-                      style={[styles.categoryPill, isSelected && styles.categoryPillActive]}
-                      activeOpacity={0.78}
-                      onPress={() => setSelectedCategory(item)}
-                    >
-                      <Text
-                        style={[
-                          styles.categoryPillText,
-                          isSelected && styles.categoryPillTextActive,
-                        ]}
-                      >
-                        {item}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                }}
+                renderItem={renderCategoryItem}
               />
             </View>
 
@@ -780,10 +771,14 @@ export default function BarangScreen() {
 
             <FlatList
               data={filteredList}
-              keyExtractor={(item) => String(item.id)}
+              keyExtractor={itemKeyExtractor}
               renderItem={renderItem}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
+              initialNumToRender={8}
+              maxToRenderPerBatch={8}
+              windowSize={7}
+              removeClippedSubviews={Platform.OS === 'android'}
               refreshControl={
                 <RefreshControl
                   refreshing={isRefreshing}
@@ -823,12 +818,13 @@ export default function BarangScreen() {
         {/* ============================================================= */}
         {/* MODAL DETAIL BARANG (DIFERENSIASI RBAC)                       */}
         {/* ============================================================= */}
-        <Modal
-          visible={selectedDetailBarang !== null}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setSelectedDetailBarang(null)}
-        >
+        {selectedDetailBarang !== null && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setSelectedDetailBarang(null)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -857,7 +853,8 @@ export default function BarangScreen() {
                         <Image
                           source={{ uri: selectedDetailBarang.gambar }}
                           style={styles.detailHeroImage}
-                          resizeMode="contain"
+                          contentFit="contain"
+                          cachePolicy="memory-disk"
                         />
                       ) : (
                         <Feather name="box" size={44} color={UI.colors.muted} />
@@ -1033,16 +1030,18 @@ export default function BarangScreen() {
             </View>
           </View>
         </Modal>
+        )}
 
         {/* ============================================================= */}
         {/* MODAL TAMBAH / EDIT MASTER BARANG (KHUSUS ADMIN GUDANG)       */}
         {/* ============================================================= */}
-        <Modal
-          visible={isCrudModalVisible}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setIsCrudModalVisible(false)}
-        >
+        {isCrudModalVisible && (
+          <Modal
+            visible={true}
+            transparent={true}
+            animationType="slide"
+            onRequestClose={() => setIsCrudModalVisible(false)}
+          >
           <View style={styles.modalBackdrop}>
             <View
               style={[
@@ -1165,6 +1164,7 @@ export default function BarangScreen() {
             </View>
           </View>
         </Modal>
+        )}
       </SafeAreaView>
     </SoftBlueBackdrop>
   );

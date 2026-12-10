@@ -41,14 +41,38 @@ function safeBase64Encode(str: string): string {
   return output;
 }
 
+function normalizeBase64(input: string): string {
+  const standard = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLength = (4 - (standard.length % 4)) % 4;
+  return standard + '='.repeat(padLength);
+}
+
+function decodeUtf8Binary(binaryStr: string): string {
+  try {
+    if (typeof TextDecoder === 'function') {
+      const bytes = Uint8Array.from(binaryStr, (ch) => ch.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+  } catch {}
+  try {
+    const pct = Array.from(binaryStr)
+      .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+      .join('');
+    return decodeURIComponent(pct);
+  } catch {
+    return binaryStr;
+  }
+}
+
 function safeBase64Decode(input: string): string {
+  const normalized = normalizeBase64(input.trim());
   try {
     if (typeof atob === 'function') {
-      return atob(input);
+      return decodeUtf8Binary(atob(normalized));
     }
   } catch {}
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-  const str = input.replace(/=+$/, '');
+  const str = normalized.replace(/=+$/, '');
   let output = '';
   for (
     let bc = 0, bs = 0, buffer, i = 0;
@@ -59,7 +83,7 @@ function safeBase64Decode(input: string): string {
   ) {
     buffer = chars.indexOf(buffer);
   }
-  return output;
+  return decodeUtf8Binary(output);
 }
 
 /**
@@ -185,11 +209,20 @@ const VALID_ROLES: UserRole[] = [
   'Pemilik Toko / Manajer',
 ];
 
-function normalizeUserRole(rawRole: unknown): UserRole {
+export function normalizeUserRole(rawRole: unknown): UserRole {
   if (typeof rawRole === 'string' && VALID_ROLES.includes(rawRole as UserRole)) {
     return rawRole as UserRole;
   }
   return 'Admin Gudang';
+}
+
+export function isTokenExpired(token: string): boolean {
+  const decoded = decodeToken(token);
+  if (!decoded) return true;
+  if (typeof decoded.exp === 'number' && decoded.exp * 1000 < Date.now()) {
+    return true;
+  }
+  return false;
 }
 
 function stableNumericId(uid: string): number {
@@ -356,7 +389,10 @@ export async function saveSession(session: AuthSession): Promise<void> {
 
 export async function getSavedSession(): Promise<AuthSession | null> {
   if (memorySession) {
-    return memorySession;
+    if (!isTokenExpired(memorySession.token)) {
+      return memorySession;
+    }
+    memorySession = null;
   }
 
   try {
@@ -364,8 +400,10 @@ export async function getSavedSession(): Promise<AuthSession | null> {
       const { data } = await supabase.auth.getSession();
       if (data.session) {
         const sbMapped = mapSupabaseSessionToAuthSession(data.session);
-        memorySession = sbMapped;
-        return sbMapped;
+        if (!isTokenExpired(sbMapped.token)) {
+          memorySession = sbMapped;
+          return sbMapped;
+        }
       }
     }
 
@@ -374,8 +412,13 @@ export async function getSavedSession(): Promise<AuthSession | null> {
     const isDemoStr = await ExpoSecureStoreAdapter.getItem(STORAGE_KEY_IS_DEMO);
 
     if (token && userJson) {
-      const user: User = JSON.parse(userJson);
       const decoded = decodeToken(token);
+      if (!decoded || (typeof decoded.exp === 'number' && decoded.exp * 1000 < Date.now())) {
+        await clearLocalSessionOnly();
+        return null;
+      }
+
+      const user: User = JSON.parse(userJson);
       const isDemo = decoded?.isDemo === true || isDemoStr === 'true';
       memorySession = {
         user,

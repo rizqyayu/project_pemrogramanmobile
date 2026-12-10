@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 
 export type NetworkConnectionState = 'online' | 'offline' | 'reconnected';
@@ -54,6 +54,8 @@ export function useNetworkStatus(options?: UseNetworkStatusOptions): NetworkStat
   const isInitialMountRef = useRef<boolean>(true);
   // Timer pemulihan koneksi sementara untuk feedback visual
   const reconnectedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Penanda status mount komponen agar callback timer tidak memperbarui state setelah unmount
+  const isMountedRef = useRef<boolean>(true);
   // Menyimpan referensi callback onReconnect terbaru tanpa perlu re-subscribe listener
   const onReconnectRef = useRef(options?.onReconnect);
 
@@ -113,7 +115,10 @@ export function useNetworkStatus(options?: UseNetworkStatusOptions): NetworkStat
 
           // Setelah 3 detik kembalikan ke status online normal
           reconnectedTimerRef.current = setTimeout(() => {
-            setConnectionStatus('online');
+            reconnectedTimerRef.current = null;
+            if (isMountedRef.current) {
+              setConnectionStatus('online');
+            }
           }, 3000);
         } else {
           wasOfflineRef.current = false;
@@ -127,27 +132,28 @@ export function useNetworkStatus(options?: UseNetworkStatusOptions): NetworkStat
   );
 
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
 
     // Ambil status jaringan awal
     NetInfo.fetch().then((state) => {
-      if (isMounted) {
+      if (isMountedRef.current) {
         handleNetworkChange(state);
       }
     });
 
     // Berlangganan event perubahan status jaringan secara real-time
     const unsubscribe = NetInfo.addEventListener((state) => {
-      if (isMounted) {
+      if (isMountedRef.current) {
         handleNetworkChange(state);
       }
     });
 
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubscribe();
       if (reconnectedTimerRef.current) {
         clearTimeout(reconnectedTimerRef.current);
+        reconnectedTimerRef.current = null;
       }
     };
   }, [handleNetworkChange]);
@@ -158,14 +164,28 @@ export function useNetworkStatus(options?: UseNetworkStatusOptions): NetworkStat
 
   const isOffline = connectionStatus === 'offline';
   const isOnline = !isOffline;
+  const isConnected = netState?.isConnected ?? true;
+  const isInternetReachable = netState?.isInternetReachable ?? null;
+  const connectionType = netState?.type || 'unknown';
 
-  return {
-    status: connectionStatus,
-    isConnected: netState?.isConnected ?? true,
-    isInternetReachable: netState?.isInternetReachable ?? null,
-    isOffline,
-    isOnline,
-    connectionType: netState?.type || 'unknown',
-    refresh,
-  };
+  return useMemo(
+    () => ({
+      status: connectionStatus,
+      isConnected,
+      isInternetReachable,
+      isOffline,
+      isOnline,
+      connectionType,
+      refresh,
+    }),
+    [
+      connectionStatus,
+      isConnected,
+      isInternetReachable,
+      isOffline,
+      isOnline,
+      connectionType,
+      refresh,
+    ]
+  );
 }

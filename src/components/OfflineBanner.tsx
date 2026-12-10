@@ -36,19 +36,16 @@ export function OfflineBanner({ onRetry }: OfflineBannerProps) {
 
   useEffect(() => {
     const useNative = Platform.OS !== 'web';
-    if (status === 'offline' || status === 'reconnected') {
-      Animated.timing(animValue, {
-        toValue: 1,
-        duration: 260,
-        useNativeDriver: useNative,
-      }).start();
-    } else {
-      Animated.timing(animValue, {
-        toValue: 0,
-        duration: 260,
-        useNativeDriver: useNative,
-      }).start();
-    }
+    const animation = Animated.timing(animValue, {
+      toValue: status === 'offline' || status === 'reconnected' ? 1 : 0,
+      duration: 260,
+      useNativeDriver: useNative,
+    });
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
   }, [status, animValue]);
 
   // Jika kondisi online normal, jangan render overlay

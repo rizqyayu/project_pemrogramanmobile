@@ -39,7 +39,13 @@
           "cameraPermission": "Izinkan EduStock mengakses kamera untuk memindai barcode dan QR code barang inventaris."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#2563EB"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

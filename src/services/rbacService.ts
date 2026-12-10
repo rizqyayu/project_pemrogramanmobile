@@ -1,5 +1,5 @@
 import { AuthSession, Permission, TransaksiStok, UserRole } from '../types';
-import { decodeToken } from './authService';
+import { decodeToken, normalizeUserRole } from './authService';
 
 /**
  * =========================================================================
@@ -108,10 +108,10 @@ export function authorizeAction(
 
   const decoded = decodeToken(session.token);
   // Pada Supabase JWT, klaim role tingkat atas bernilai 'authenticated', sedangkan role aplikasi berada di user_metadata.role
-  const tokenRole =
+  const rawTokenRole =
     decoded?.user_metadata?.role ||
-    (decoded?.role && decoded.role !== 'authenticated' ? decoded.role : undefined) ||
-    session.user.role;
+    (decoded?.role && decoded.role !== 'authenticated' ? decoded.role : undefined);
+  const tokenRole = rawTokenRole ? normalizeUserRole(rawTokenRole) : session.user.role;
 
   if (!decoded || !tokenRole) {
     return {
