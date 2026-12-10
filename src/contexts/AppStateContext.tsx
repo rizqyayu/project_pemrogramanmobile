@@ -17,6 +17,7 @@ import {
   UserProfileState,
 } from '../types';
 import { useAuth } from './AuthContext';
+import { setLowStockNotificationsEnabled } from '../services/lowStockNotificationService';
 
 const STORAGE_KEY_APP_STATE = 'edustock_sprint10_global_state_v1';
 const MAX_LIFECYCLE_LOGS = 12;
@@ -192,6 +193,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               ...parsed.preferences,
             };
             preferencesRef.current = mergedPrefs;
+            setLowStockNotificationsEnabled(
+              mergedPrefs.notificationsEnabled && mergedPrefs.lowStockAlertEnabled
+            );
             setPreferences(mergedPrefs);
           }
           if (parsed.lifecycleMeta && typeof parsed.lifecycleMeta === 'object') {
@@ -362,6 +366,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ...patch,
       };
       preferencesRef.current = nextPreferences;
+      setLowStockNotificationsEnabled(
+        nextPreferences.notificationsEnabled && nextPreferences.lowStockAlertEnabled
+      );
       setPreferences(nextPreferences);
 
       await persistPayload(profilesRef.current, nextPreferences, lifecycleMetaRef.current);
@@ -390,6 +397,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     preferencesRef.current = DEFAULT_PREFERENCES;
     lifecycleMetaRef.current = freshMeta;
+    setLowStockNotificationsEnabled(
+      DEFAULT_PREFERENCES.notificationsEnabled && DEFAULT_PREFERENCES.lowStockAlertEnabled
+    );
     setPreferences(DEFAULT_PREFERENCES);
     setLifecycleMeta(freshMeta);
 

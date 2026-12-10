@@ -50,6 +50,7 @@ import {
 // Import Services & RBAC
 import { useAuth } from '../contexts/AuthContext';
 import { getAuthHeader } from '../services/authService';
+import { initializeLowStockNotifications } from '../services/lowStockNotificationService';
 import {
   calculateInventorySummary,
   filterItemsBelowMinimum,
@@ -567,6 +568,12 @@ export default function DashboardScreen() {
     if (authLoading) return;
     loadDashboardData();
   }, [authLoading, loadDashboardData]);
+
+  // Minta izin notifikasi lokal perangkat saat pengguna masuk Dashboard (non-blocking)
+  useEffect(() => {
+    if (authLoading || !session) return;
+    void initializeLowStockNotifications();
+  }, [authLoading, session]);
 
   const onRefresh = async () => {
     setIsRefreshing(true);

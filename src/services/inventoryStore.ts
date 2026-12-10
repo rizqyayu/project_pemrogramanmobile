@@ -17,6 +17,7 @@ import {
   mapJsonToBarangList,
   mapJsonToTransaksiList,
 } from './dataService';
+import { checkAndNotifyLowStock } from './lowStockNotificationService';
 import { authorizeAction } from './rbacService';
 
 /**
@@ -189,11 +190,23 @@ export function recordStockMutation(
   const nextStok =
     params.jenis === 'masuk' ? target.stok + params.jumlah : target.stok - params.jumlah;
 
-  barangState = barangState.map((b) =>
-    b.id === target.id
-      ? { ...b, stok: nextStok, status_stok: determineStatusStok(nextStok, b.stok_minimum) }
-      : b
-  );
+  let updatedTarget: Barang = {
+    ...target,
+    stok: nextStok,
+    status_stok: determineStatusStok(nextStok, target.stok_minimum),
+  };
+
+  barangState = barangState.map((b) => {
+    if (b.id === target.id) {
+      updatedTarget = {
+        ...b,
+        stok: nextStok,
+        status_stok: determineStatusStok(nextStok, b.stok_minimum),
+      };
+      return updatedTarget;
+    }
+    return b;
+  });
 
   const todayStr = new Date().toLocaleDateString('id-ID', {
     day: 'numeric',
@@ -217,6 +230,7 @@ export function recordStockMutation(
 
   transaksiState = [newTrx, ...transaksiState];
   notifyListeners();
+  void checkAndNotifyLowStock(updatedTarget);
 
   return {
     ok: true,
@@ -324,10 +338,13 @@ export function reviewKoreksiStok(
     const target = barangState.find((b) => b.id === req.id_barang);
     if (target) {
       const nextStok = req.stok_fisik;
+      const updatedTarget: Barang = {
+        ...target,
+        stok: nextStok,
+        status_stok: determineStatusStok(nextStok, target.stok_minimum),
+      };
       barangState = barangState.map((b) =>
-        b.id === target.id
-          ? { ...b, stok: nextStok, status_stok: determineStatusStok(nextStok, b.stok_minimum) }
-          : b
+        b.id === target.id ? updatedTarget : b
       );
 
       const diff = nextStok - req.stok_sistem;
@@ -345,6 +362,7 @@ export function reviewKoreksiStok(
         catatan: `Koreksi stok disetujui: ${req.alasan}`,
       };
       transaksiState = [newTrx, ...transaksiState];
+      void checkAndNotifyLowStock(updatedTarget);
     }
   }
 
@@ -421,6 +439,7 @@ export function createMasterBarang(
   barangState = [created, ...barangState];
   catalogAdded.unshift(created);
   notifyListeners();
+  void checkAndNotifyLowStock(created);
 
   return {
     ok: true,
@@ -433,7 +452,7 @@ export function createMasterBarang(
 export function updateMasterBarang(
   session: AuthSession | null,
   id: number,
-  updates: Partial<Pick<Barang, 'nama_barang' | 'kategori' | 'stok_minimum' | 'lokasi_rak' | 'harga_beli' | 'harga_jual'>>
+  updates: Partial<Pick<Barang, 'nama_barang' | 'kategori' | 'stok' | 'stok_minimum' | 'lokasi_rak' | 'harga_beli' | 'harga_jual'>>
 ): StoreResult<Barang> {
   const auth = authorizeAction(session, 'catalog:edit');
   if (!auth.allowed) {
@@ -444,13 +463,15 @@ export function updateMasterBarang(
 
   barangState = barangState.map((b) => {
     if (b.id === id) {
+      const nextStok = updates.stok !== undefined ? Math.max(0, updates.stok) : b.stok;
       const nextMin =
         updates.stok_minimum !== undefined ? Math.max(0, updates.stok_minimum) : b.stok_minimum;
       updatedItem = {
         ...b,
         ...updates,
+        stok: nextStok,
         stok_minimum: nextMin,
-        status_stok: determineStatusStok(b.stok, nextMin),
+        status_stok: determineStatusStok(nextStok, nextMin),
       };
       return updatedItem;
     }
@@ -460,13 +481,15 @@ export function updateMasterBarang(
   const addedIdx = catalogAdded.findIndex((b) => b.id === id);
   if (addedIdx !== -1) {
     const existing = catalogAdded[addedIdx];
+    const nextStok = updates.stok !== undefined ? Math.max(0, updates.stok) : existing.stok;
     const nextMin =
       updates.stok_minimum !== undefined ? Math.max(0, updates.stok_minimum) : existing.stok_minimum;
     updatedItem = {
       ...existing,
       ...updates,
+      stok: nextStok,
       stok_minimum: nextMin,
-      status_stok: determineStatusStok(existing.stok, nextMin),
+      status_stok: determineStatusStok(nextStok, nextMin),
     };
     catalogAdded[addedIdx] = updatedItem;
   } else {
@@ -475,6 +498,9 @@ export function updateMasterBarang(
   }
 
   notifyListeners();
+  if (updatedItem) {
+    void checkAndNotifyLowStock(updatedItem);
+  }
   return {
     ok: true,
     statusCode: 200,

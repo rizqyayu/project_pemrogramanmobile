@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { AuthSession, Barang, TransaksiStok } from '../types';
 import { determineStatusStok } from './dataService';
+import { checkAndNotifyLowStock } from './lowStockNotificationService';
 
 /**
  * =========================================================================
@@ -167,7 +168,9 @@ export async function createCloudBarang(
     return { data: null, error: error?.message || 'Gagal menambah barang ke Supabase.' };
   }
 
-  return { data: mapCloudRowToBarang(data as SupabaseBarangRow), error: null };
+  const createdBarang = mapCloudRowToBarang(data as SupabaseBarangRow);
+  void checkAndNotifyLowStock(createdBarang);
+  return { data: createdBarang, error: null };
 }
 
 /**
@@ -196,7 +199,9 @@ export async function updateCloudBarang(
     return { data: null, error: error?.message || 'Gagal memperbarui barang di Supabase.' };
   }
 
-  return { data: mapCloudRowToBarang(data as SupabaseBarangRow), error: null };
+  const updatedBarang = mapCloudRowToBarang(data as SupabaseBarangRow);
+  void checkAndNotifyLowStock(updatedBarang);
+  return { data: updatedBarang, error: null };
 }
 
 /**
@@ -297,9 +302,12 @@ export async function recordCloudStockMutation(
     return { ok: false, message: trxErr.message };
   }
 
+  const updatedBarang = mapCloudRowToBarang(updatedRow as SupabaseBarangRow);
+  void checkAndNotifyLowStock(updatedBarang);
+
   return {
     ok: true,
     message: `Transaksi stok ${params.jenis} tersimpan di Supabase Cloud.`,
-    updatedBarang: mapCloudRowToBarang(updatedRow as SupabaseBarangRow),
+    updatedBarang,
   };
 }

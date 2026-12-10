@@ -50,6 +50,7 @@ import {
   subscribeInventoryStore,
   updateMasterBarang,
 } from '../services/inventoryStore';
+import { checkAndNotifyLowStock } from '../services/lowStockNotificationService';
 import {
   createCloudBarang,
   deleteCloudBarang,
@@ -369,10 +370,11 @@ export default function BarangScreen() {
     }
 
     if (editingBarang) {
+      const nextStokMin = parseInt(formStokMin, 10) || 5;
       const res = updateMasterBarang(session, editingBarang.id, {
         nama_barang: formNama,
         kategori: formKategori,
-        stok_minimum: parseInt(formStokMin, 10) || 5,
+        stok_minimum: nextStokMin,
         lokasi_rak: formLokasiRak,
         harga_beli: parseFloat(formHargaBeli) || 0,
         harga_jual: parseFloat(formHargaJual) || 0,
@@ -380,6 +382,14 @@ export default function BarangScreen() {
       if (!res.ok) {
         showAppAlert(`Ditolak (${res.statusCode})`, res.message);
         return;
+      }
+      if (!res.data) {
+        // Item berasal dari Public API overlay; tetap periksa notifikasi stok menipis
+        void checkAndNotifyLowStock({
+          ...editingBarang,
+          nama_barang: formNama.trim() || editingBarang.nama_barang,
+          stok_minimum: nextStokMin,
+        });
       }
       setIsCrudModalVisible(false);
       setBarangList(applyCatalogOverrides(rawApiItemsRef.current));
@@ -425,6 +435,7 @@ export default function BarangScreen() {
 
           const cloudRes = await deleteCloudBarang(item.cloud_id);
           if (!isMountedRef.current) return;
+
           if (!cloudRes.ok) {
             setBarangList(previousList); // Rollback on failure
             showAppAlert('Gagal Menghapus di Cloud', cloudRes.error || 'Penghapusan dibatalkan.');
