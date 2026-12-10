@@ -1,4 +1,4 @@
-
+import * as Haptics from 'expo-haptics';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -50,7 +50,6 @@ import {
   subscribeInventoryStore,
   updateMasterBarang,
 } from '../services/inventoryStore';
-import { checkAndNotifyLowStock } from '../services/lowStockNotificationService';
 import {
   createCloudBarang,
   deleteCloudBarang,
@@ -100,6 +99,12 @@ export default function BarangScreen() {
   const isMountedRef = useRef<boolean>(true);
   const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rawApiItemsRef = useRef<Barang[]>([]);
+
+  const tesGetar = async () => {
+  await Haptics.impactAsync(
+    Haptics.ImpactFeedbackStyle.Heavy
+  );
+  };
 
   const permissions = useMemo(
     () => ({
@@ -370,11 +375,10 @@ export default function BarangScreen() {
     }
 
     if (editingBarang) {
-      const nextStokMin = parseInt(formStokMin, 10) || 5;
       const res = updateMasterBarang(session, editingBarang.id, {
         nama_barang: formNama,
         kategori: formKategori,
-        stok_minimum: nextStokMin,
+        stok_minimum: parseInt(formStokMin, 10) || 5,
         lokasi_rak: formLokasiRak,
         harga_beli: parseFloat(formHargaBeli) || 0,
         harga_jual: parseFloat(formHargaJual) || 0,
@@ -382,14 +386,6 @@ export default function BarangScreen() {
       if (!res.ok) {
         showAppAlert(`Ditolak (${res.statusCode})`, res.message);
         return;
-      }
-      if (!res.data) {
-        // Item berasal dari Public API overlay; tetap periksa notifikasi stok menipis
-        void checkAndNotifyLowStock({
-          ...editingBarang,
-          nama_barang: formNama.trim() || editingBarang.nama_barang,
-          stok_minimum: nextStokMin,
-        });
       }
       setIsCrudModalVisible(false);
       setBarangList(applyCatalogOverrides(rawApiItemsRef.current));
@@ -435,7 +431,6 @@ export default function BarangScreen() {
 
           const cloudRes = await deleteCloudBarang(item.cloud_id);
           if (!isMountedRef.current) return;
-
           if (!cloudRes.ok) {
             setBarangList(previousList); // Rollback on failure
             showAppAlert('Gagal Menghapus di Cloud', cloudRes.error || 'Penghapusan dibatalkan.');
@@ -554,6 +549,15 @@ export default function BarangScreen() {
               <Text style={styles.addHeaderBtnText}>Tambah</Text>
             </TouchableOpacity>
           )}
+          <TouchableOpacity
+            style={styles.addHeaderBtn}
+            activeOpacity={0.8}
+            onPress={tesGetar}
+          >
+            <Feather name="activity" size={16} color="#FFFFFF" />
+            <Text style={styles.addHeaderBtnText}>Tes Getar</Text>
+          </TouchableOpacity>
+
 
           <TouchableOpacity
             style={[styles.testMenuBtn, showTestBar && styles.testMenuBtnActive]}
