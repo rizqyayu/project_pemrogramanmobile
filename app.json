@@ -8,9 +8,13 @@
     "scheme": "edustockapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.edustock.app",
+      "buildNumber": "1",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.edustock.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -44,6 +48,13 @@
         "expo-notifications",
         {
           "color": "#2563EB"
+        }
+      ],
+      "expo-audio",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Izinkan EduStock mengakses lokasi untuk presensi dan geofencing gudang."
         }
       ]
     ],
