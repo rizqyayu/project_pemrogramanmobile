@@ -1,5 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 
@@ -41,7 +41,6 @@ import { showAppAlert, showAppConfirm } from '../utils/feedback';
 import { AppApiError, Barang } from '../types';
 
 import { useAuth } from '../contexts/AuthContext';
-import { authorizeAction, hasPermission } from '../services/rbacService';
 import { determineStatusStok, fetchBarangList, getActiveMockCondition, MockCondition, setActiveMockCondition } from '../services/dataService';
 import {
   applyCatalogOverrides,
@@ -50,6 +49,7 @@ import {
   subscribeInventoryStore,
   updateMasterBarang,
 } from '../services/inventoryStore';
+import { authorizeAction, hasPermission } from '../services/rbacService';
 import {
   createCloudBarang,
   deleteCloudBarang,
@@ -549,16 +549,7 @@ export default function BarangScreen() {
               <Text style={styles.addHeaderBtnText}>Tambah</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            style={styles.addHeaderBtn}
-            activeOpacity={0.8}
-            onPress={tesGetar}
-          >
-            <Feather name="activity" size={16} color="#FFFFFF" />
-            <Text style={styles.addHeaderBtnText}>Tes Getar</Text>
-          </TouchableOpacity>
-
-
+          
           <TouchableOpacity
             style={[styles.testMenuBtn, showTestBar && styles.testMenuBtnActive]}
             activeOpacity={0.75}
