@@ -14,6 +14,7 @@ import {
   RefreshControl,
   StatusBar as RNStatusBar,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -102,11 +103,7 @@ export default function BarangScreen() {
   const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rawApiItemsRef = useRef<Barang[]>([]);
 
-  const tesGetar = async () => {
-  await Haptics.impactAsync(
-    Haptics.ImpactFeedbackStyle.Heavy
-  );
-  };
+
 
   const permissions = useMemo(
     () => ({
@@ -495,6 +492,15 @@ export default function BarangScreen() {
       true
     );
   };
+ const handleShareBarang = async (item: Barang) => {
+     try {
+       await Share.share({
+         message: `Detail Barang:\nNama: ${item.nama_barang}\nKode: ${item.kode_barang}\nStok: ${item.stok} ${item.satuan}\nHarga: ${formatRupiah(item.harga_jual)}`,
+       });
+     } catch {
+       showAppAlert('Gagal', 'Menu share tidak bisa dibuka.');
+     }
+   };
 
   const availableCategories = useMemo(
     () => ['Semua', ...Array.from(new Set(barangList.map((b) => b.kategori)))],
@@ -593,12 +599,50 @@ export default function BarangScreen() {
             </TouchableOpacity>
           )}
           
+<<<<<<< Updated upstream
           {canScan && (
             <TouchableOpacity
               style={styles.testMenuBtn}
               activeOpacity={0.75}
               onPress={() => router.push('/scanner')}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+=======
+          <TouchableOpacity
+            style={[styles.testMenuBtn, showTestBar && styles.testMenuBtnActive]}
+            activeOpacity={0.75}
+            onPress={() => setShowTestBar((prev) => !prev)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <MaterialCommunityIcons
+              name="tune-variant"
+              size={18}
+              color={showTestBar ? UI.colors.primary : UI.colors.secondary}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* PANEL PENGUJIAN SKENARIO TASK 01 */}
+        {showTestBar && (
+          <View style={styles.testModeBar}>
+            <View style={styles.testModeHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.testModeLabel}>RESPON API PENGUJIAN</Text>
+                <View style={styles.publicApiTag}>
+                  <Text style={styles.publicApiTagText}>Public API</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowTestBar(false)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Feather name="x" size={14} color={UI.colors.muted} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.testModeChips}
+>>>>>>> Stashed changes
             >
               <MaterialCommunityIcons
                 name="barcode-scan"
@@ -776,7 +820,17 @@ export default function BarangScreen() {
                 <Text style={styles.detailModalTitle}>Detail Barang</Text>
                 <View style={{ width: 34 }} />
               </View>
-
+             <TouchableOpacity
+                style={styles.detailBackBtn}
+                onPress={() => {
+                if (selectedDetailBarang) {
+                handleShareBarang(selectedDetailBarang);
+                    }
+                 }}
+                >
+                <Feather name="share-2" size={18} color={UI.colors.primary} />
+              </TouchableOpacity>
+             
               {selectedDetailBarang && (
                 <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 480 }}>
                   <View style={styles.detailHeroCard}>
