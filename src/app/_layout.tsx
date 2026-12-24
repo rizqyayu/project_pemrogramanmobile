@@ -1,5 +1,6 @@
 import React, { Profiler, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { OfflineBanner } from '../components/OfflineBanner';
@@ -8,7 +9,11 @@ import { AppStateProvider, useAppState } from '../contexts/AppStateContext';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { PerformanceProvider, usePerformanceRecorder } from '../contexts/PerformanceContext';
 import { UI } from '../constants/uiTokens';
+import { configureNotificationHandler } from '../services/notificationService';
 import { authorizeAction } from '../services/rbacService';
+
+// Pastikan notifikasi tampil saat aplikasi terbuka (foreground)
+configureNotificationHandler();
 
 /**
  * =========================================================================
@@ -65,6 +70,40 @@ function RootNavigatorWithGuard() {
       router.replace('/dashboard');
     }
   }, [session, sessionValid, isLoading, isHydrated, segments, signOut]);
+
+  // Menangani klik notifikasi (local maupun push) untuk routing otomatis ke halaman tujuan
+  useEffect(() => {
+    if (Platform.OS === 'web' || isLoading || !isHydrated || !session) return;
+
+    const handleNotificationData = (data: Record<string, unknown> | undefined) => {
+      if (!data) return;
+      const targetRoute = typeof data.route === 'string' ? data.route : null;
+      const type = typeof data.type === 'string' ? data.type : null;
+
+      if (targetRoute === '/barang' || type === 'stock_reminder' || type === 'low_stock_alert') {
+        router.push('/barang');
+      } else if (targetRoute === '/dashboard') {
+        router.push('/dashboard');
+      } else if (targetRoute === '/notifications') {
+        router.push('/notifications' as any);
+      }
+    };
+
+    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as Record<string, unknown>;
+      handleNotificationData(data);
+    });
+
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as Record<string, unknown>;
+      handleNotificationData(data);
+    });
+
+    return () => {
+      responseSub.remove();
+    };
+  }, [session, isLoading, isHydrated]);
 
   if (isLoading || !isHydrated || (session && !sessionValid)) {
     return (
@@ -155,6 +194,14 @@ function RootNavigatorWithGuard() {
           name="performance"
           options={{
             title: 'Monitor Performa',
+          }}
+        />
+
+        {/* Rute 10: Halaman Notifikasi & Push Token (src/app/notifications.tsx) */}
+        <Stack.Screen
+          name="notifications"
+          options={{
+            title: 'Notifikasi & Push Token',
           }}
         />
       </Stack>

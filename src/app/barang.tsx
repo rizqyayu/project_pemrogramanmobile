@@ -1,6 +1,7 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -92,6 +93,7 @@ export default function BarangScreen() {
   const [formHargaBeli, setFormHargaBeli] = useState<string>('500000');
   const [formHargaJual, setFormHargaJual] = useState<string>('650000');
   const [formLokasiRak, setFormLokasiRak] = useState<string>('Rak A-01');
+  const [formGambar, setFormGambar] = useState<string>('');
 
   const [currentMode, setCurrentMode] = useState<MockCondition>(() => getActiveMockCondition());
   const [showTestBar, setShowTestBar] = useState<boolean>(false);
@@ -257,6 +259,7 @@ export default function BarangScreen() {
     setFormHargaBeli('500000');
     setFormHargaJual('650000');
     setFormLokasiRak('Rak A-01');
+    setFormGambar('');
     setIsCrudModalVisible(true);
   };
 
@@ -276,7 +279,42 @@ export default function BarangScreen() {
     setFormHargaBeli(String(item.harga_beli));
     setFormHargaJual(String(item.harga_jual));
     setFormLokasiRak(item.lokasi_rak);
+    setFormGambar(item.gambar || '');
     setIsCrudModalVisible(true);
+  };
+
+  const handlePickPhotoFromCamera = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      showAppAlert('Izin Kamera', 'Izinkan akses kamera untuk mengambil foto barang.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setFormGambar(result.assets[0].uri);
+    }
+  };
+
+  const handlePickPhotoFromGallery = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      showAppAlert('Izin Galeri', 'Izinkan akses galeri untuk memilih foto barang.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setFormGambar(result.assets[0].uri);
+    }
   };
 
   const handleSaveBarang = async () => {
@@ -297,6 +335,7 @@ export default function BarangScreen() {
           lokasi_rak: formLokasiRak.trim() || 'Rak A-01',
           harga_beli: Math.max(0, parseFloat(formHargaBeli) || 0),
           harga_jual: Math.max(0, parseFloat(formHargaJual) || 0),
+          gambar: formGambar.trim() || undefined,
         };
 
         // Optimistic UI Update
@@ -343,6 +382,7 @@ export default function BarangScreen() {
         harga_beli: Math.max(0, parseFloat(formHargaBeli) || 0),
         harga_jual: Math.max(0, parseFloat(formHargaJual) || 0),
         lokasi_rak: formLokasiRak.trim() || 'Rak A-01',
+        gambar: formGambar.trim() || undefined,
         status_stok: determineStatusStok(stokVal, stokMinVal),
       };
 
@@ -358,6 +398,7 @@ export default function BarangScreen() {
         harga_beli: optimisticItem.harga_beli,
         harga_jual: optimisticItem.harga_jual,
         lokasi_rak: optimisticItem.lokasi_rak,
+        gambar: optimisticItem.gambar,
       });
       if (!isMountedRef.current) return;
 
@@ -382,6 +423,7 @@ export default function BarangScreen() {
         lokasi_rak: formLokasiRak,
         harga_beli: parseFloat(formHargaBeli) || 0,
         harga_jual: parseFloat(formHargaJual) || 0,
+        gambar: formGambar.trim() || undefined,
       });
       if (!res.ok) {
         showAppAlert(`Ditolak (${res.statusCode})`, res.message);
@@ -400,6 +442,7 @@ export default function BarangScreen() {
         harga_beli: parseFloat(formHargaBeli) || 0,
         harga_jual: parseFloat(formHargaJual) || 0,
         lokasi_rak: formLokasiRak,
+        gambar: formGambar.trim() || undefined,
       });
       if (!res.ok) {
         showAppAlert(`Ditolak (${res.statusCode})`, res.message);
@@ -550,119 +593,21 @@ export default function BarangScreen() {
             </TouchableOpacity>
           )}
           
-          <TouchableOpacity
-            style={[styles.testMenuBtn, showTestBar && styles.testMenuBtnActive]}
-            activeOpacity={0.75}
-            onPress={() => setShowTestBar((prev) => !prev)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <MaterialCommunityIcons
-              name="tune-variant"
-              size={18}
-              color={showTestBar ? UI.colors.primary : UI.colors.secondary}
-            />
-          </TouchableOpacity>
-        </View>
-
-        {/* PANEL PENGUJIAN SKENARIO TASK 01 */}
-        {showTestBar && (
-          <View style={styles.testModeBar}>
-            <View style={styles.testModeHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.testModeLabel}>RESPON API PENGUJIAN</Text>
-                <View style={styles.publicApiTag}>
-                  <Text style={styles.publicApiTagText}>Public API</Text>
-                </View>
-              </View>
-              <TouchableOpacity
-                onPress={() => setShowTestBar(false)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Feather name="x" size={14} color={UI.colors.muted} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.testModeChips}
+          {canScan && (
+            <TouchableOpacity
+              style={styles.testMenuBtn}
+              activeOpacity={0.75}
+              onPress={() => router.push('/scanner')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <TouchableOpacity
-                style={[styles.testChip, currentMode === '2xx' && styles.testChipActive]}
-                activeOpacity={0.75}
-                onPress={() => handleChangeMode('2xx')}
-              >
-                <MaterialCommunityIcons
-                  name="check-circle"
-                  size={14}
-                  color={currentMode === '2xx' ? '#FFFFFF' : UI.colors.success}
-                />
-                <Text style={[styles.testChipText, currentMode === '2xx' && styles.testChipTextActive]}>
-                  2xx (Sukses)
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.testChip, currentMode === '4xx' && styles.testChipActive]}
-                activeOpacity={0.75}
-                onPress={() => handleChangeMode('4xx')}
-              >
-                <MaterialCommunityIcons
-                  name="alert-circle"
-                  size={14}
-                  color={currentMode === '4xx' ? '#FFFFFF' : '#EA580C'}
-                />
-                <Text style={[styles.testChipText, currentMode === '4xx' && styles.testChipTextActive]}>
-                  4xx (Client Error)
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.testChip, currentMode === '5xx' && styles.testChipActive]}
-                activeOpacity={0.75}
-                onPress={() => handleChangeMode('5xx')}
-              >
-                <MaterialCommunityIcons
-                  name="server"
-                  size={14}
-                  color={currentMode === '5xx' ? '#FFFFFF' : UI.colors.dangerDark}
-                />
-                <Text style={[styles.testChipText, currentMode === '5xx' && styles.testChipTextActive]}>
-                  5xx (Server Error)
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.testChip, currentMode === 'network' && styles.testChipActive]}
-                activeOpacity={0.75}
-                onPress={() => handleChangeMode('network')}
-              >
-                <MaterialCommunityIcons
-                  name="wifi-off"
-                  size={14}
-                  color={currentMode === 'network' ? '#FFFFFF' : UI.colors.secondary}
-                />
-                <Text style={[styles.testChipText, currentMode === 'network' && styles.testChipTextActive]}>
-                  Request Gagal
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.testChip, currentMode === 'none' && styles.testChipActive]}
-                activeOpacity={0.75}
-                onPress={() => handleChangeMode('none')}
-              >
-                <MaterialCommunityIcons
-                  name="cloud-check"
-                  size={14}
-                  color={currentMode === 'none' ? '#FFFFFF' : UI.colors.primary}
-                />
-                <Text style={[styles.testChipText, currentMode === 'none' && styles.testChipTextActive]}>
-                  API Publik (Live)
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        )}
+              <MaterialCommunityIcons
+                name="barcode-scan"
+                size={18}
+                color={UI.colors.primary}
+              />
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* LOADING STATE */}
         {isLoading ? (
@@ -722,14 +667,6 @@ export default function BarangScreen() {
                   <Feather name="x-circle" size={16} color="#94a3b8" style={{ marginRight: 6 }} />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity
-                style={styles.scanCameraIconBtn}
-                activeOpacity={0.7}
-                onPress={() => router.push('/scanner')}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Feather name="camera" size={18} color="#2563eb" />
-              </TouchableOpacity>
             </View>
           </View>
 
@@ -1005,17 +942,6 @@ export default function BarangScreen() {
               )}
 
               <View style={styles.detailActionRow}>
-                {canScan && (
-                  <SecondaryOutlineButton
-                    label="Scan Barcode"
-                    iconLeft={<Feather name="camera" size={15} color={UI.colors.primary} />}
-                    onPress={() => {
-                      setSelectedDetailBarang(null);
-                      router.push('/scanner');
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                )}
                 <PrimaryGradientButton
                   label="Tutup"
                   onPress={() => setSelectedDetailBarang(null)}
@@ -1141,6 +1067,53 @@ export default function BarangScreen() {
                       onChangeText={setFormHargaJual}
                     />
                   </View>
+                </View>
+
+                <View style={styles.crudFormGroup}>
+                  <Text style={styles.crudLabel}>Foto Barang (Opsional)</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <SecondaryOutlineButton
+                      label="Kamera"
+                      iconLeft={<Feather name="camera" size={15} color={UI.colors.primary} />}
+                      onPress={() => void handlePickPhotoFromCamera()}
+                      style={{ flex: 1 }}
+                    />
+                    <SecondaryOutlineButton
+                      label="Galeri"
+                      iconLeft={<Feather name="image" size={15} color={UI.colors.primary} />}
+                      onPress={() => void handlePickPhotoFromGallery()}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                  {formGambar.trim().length > 0 && (
+                    <View style={{ marginTop: 8 }}>
+                      <Image
+                        source={{ uri: formGambar.trim() }}
+                        style={{
+                          width: '100%',
+                          height: 140,
+                          borderRadius: 10,
+                          backgroundColor: '#E2E8F0',
+                        }}
+                        contentFit="cover"
+                      />
+                      <TouchableOpacity
+                        onPress={() => setFormGambar('')}
+                        style={{
+                          alignSelf: 'flex-end',
+                          marginTop: 6,
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 6,
+                          backgroundColor: '#FEE2E2',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, color: '#DC2626', fontWeight: '600' }}>
+                          Hapus Foto
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               </ScrollView>
 
