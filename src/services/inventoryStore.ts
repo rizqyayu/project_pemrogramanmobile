@@ -452,7 +452,7 @@ export function createMasterBarang(
 export function updateMasterBarang(
   session: AuthSession | null,
   id: number,
-  updates: Partial<Pick<Barang, 'nama_barang' | 'kategori' | 'stok' | 'stok_minimum' | 'lokasi_rak' | 'harga_beli' | 'harga_jual'>>
+  updates: Partial<Pick<Barang, 'nama_barang' | 'kategori' | 'stok' | 'stok_minimum' | 'lokasi_rak' | 'harga_beli' | 'harga_jual' | 'gambar'>>
 ): StoreResult<Barang> {
   const auth = authorizeAction(session, 'catalog:edit');
   if (!auth.allowed) {

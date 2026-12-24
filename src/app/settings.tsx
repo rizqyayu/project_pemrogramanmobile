@@ -313,6 +313,12 @@ export default function SettingsScreen() {
                   <Text style={styles.editChipText}>Izinkan</Text>
                 </TouchableOpacity>
               )}
+              <TouchableOpacity
+                style={[styles.editChip, { backgroundColor: palette.primarySoftBg }]}
+                onPress={() => router.push('/notifications' as any)}
+              >
+                <Text style={styles.editChipText}>Atur</Text>
+              </TouchableOpacity>
             </View>
 
             <View
