@@ -14,6 +14,7 @@ import {
   RefreshControl,
   StatusBar as RNStatusBar,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -102,11 +103,7 @@ export default function BarangScreen() {
   const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rawApiItemsRef = useRef<Barang[]>([]);
 
-  const tesGetar = async () => {
-  await Haptics.impactAsync(
-    Haptics.ImpactFeedbackStyle.Heavy
-  );
-  };
+
 
   const permissions = useMemo(
     () => ({
@@ -495,6 +492,15 @@ export default function BarangScreen() {
       true
     );
   };
+ const handleShareBarang = async (item: Barang) => {
+     try {
+       await Share.share({
+         message: `Detail Barang:\nNama: ${item.nama_barang}\nKode: ${item.kode_barang}\nStok: ${item.stok} ${item.satuan}\nHarga: ${formatRupiah(item.harga_jual)}`,
+       });
+     } catch {
+       showAppAlert('Gagal', 'Menu share tidak bisa dibuka.');
+     }
+   };
 
   const availableCategories = useMemo(
     () => ['Semua', ...Array.from(new Set(barangList.map((b) => b.kategori)))],
@@ -607,7 +613,105 @@ export default function BarangScreen() {
               />
             </TouchableOpacity>
           )}
+
+          <TouchableOpacity
+            style={[styles.testMenuBtn, showTestBar && styles.testMenuBtnActive]}
+            activeOpacity={0.75}
+            onPress={() => setShowTestBar((prev) => !prev)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <MaterialCommunityIcons
+              name="tune-variant"
+              size={18}
+              color={showTestBar ? UI.colors.primary : UI.colors.secondary}
+            />
+          </TouchableOpacity>
         </View>
+
+        {/* PANEL PENGUJIAN SKENARIO TASK 01 */}
+        {showTestBar && (
+          <View style={styles.testModeBar}>
+            <View style={styles.testModeHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.testModeLabel}>RESPON API PENGUJIAN</Text>
+                <View style={styles.publicApiTag}>
+                  <Text style={styles.publicApiTagText}>Public API</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowTestBar(false)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Feather name="x" size={14} color={UI.colors.muted} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.testModeChips}
+            >
+              <TouchableOpacity
+                style={[styles.testChip, currentMode === '2xx' && styles.testChipActive]}
+                activeOpacity={0.75}
+                onPress={() => handleChangeMode('2xx')}
+              >
+                <MaterialCommunityIcons
+                  name="check-circle"
+                  size={14}
+                  color={currentMode === '2xx' ? '#FFFFFF' : UI.colors.success}
+                />
+                <Text style={[styles.testChipText, currentMode === '2xx' && styles.testChipTextActive]}>
+                  2xx (Sukses)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.testChip, currentMode === '4xx' && styles.testChipActive]}
+                activeOpacity={0.75}
+                onPress={() => handleChangeMode('4xx')}
+              >
+                <MaterialCommunityIcons
+                  name="alert-circle"
+                  size={14}
+                  color={currentMode === '4xx' ? '#FFFFFF' : '#EA580C'}
+                />
+                <Text style={[styles.testChipText, currentMode === '4xx' && styles.testChipTextActive]}>
+                  4xx (Client Error)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.testChip, currentMode === '5xx' && styles.testChipActive]}
+                activeOpacity={0.75}
+                onPress={() => handleChangeMode('5xx')}
+              >
+                <MaterialCommunityIcons
+                  name="server-network"
+                  size={14}
+                  color={currentMode === '5xx' ? '#FFFFFF' : UI.colors.dangerDark}
+                />
+                <Text style={[styles.testChipText, currentMode === '5xx' && styles.testChipTextActive]}>
+                  5xx (Server Error)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.testChip, currentMode === 'network' && styles.testChipActive]}
+                activeOpacity={0.75}
+                onPress={() => handleChangeMode('network')}
+              >
+                <MaterialCommunityIcons
+                  name="wifi-off"
+                  size={14}
+                  color={currentMode === 'network' ? '#FFFFFF' : UI.colors.secondary}
+                />
+                <Text style={[styles.testChipText, currentMode === 'network' && styles.testChipTextActive]}>
+                  Network Error
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        )}
 
         {/* LOADING STATE */}
         {isLoading ? (
@@ -774,9 +878,18 @@ export default function BarangScreen() {
                   <Feather name="arrow-left" size={18} color={UI.colors.text} />
                 </TouchableOpacity>
                 <Text style={styles.detailModalTitle}>Detail Barang</Text>
-                <View style={{ width: 34 }} />
+                <TouchableOpacity
+                  style={styles.detailBackBtn}
+                  onPress={() => {
+                    if (selectedDetailBarang) {
+                      handleShareBarang(selectedDetailBarang);
+                    }
+                  }}
+                >
+                  <Feather name="share-2" size={18} color={UI.colors.primary} />
+                </TouchableOpacity>
               </View>
-
+             
               {selectedDetailBarang && (
                 <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 480 }}>
                   <View style={styles.detailHeroCard}>
