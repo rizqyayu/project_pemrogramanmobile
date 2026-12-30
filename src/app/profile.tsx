@@ -6,6 +6,7 @@ import {
   Platform,
   ScrollView,
   StatusBar as RNStatusBar,
+  Share,
   StyleSheet,
   Text,
   TextInput,
